@@ -107,7 +107,8 @@ fun HomeDashboardScreen(
     onOpenOmr: () -> Unit,
     onOpenCurrentAffairs: () -> Unit = {},
     onOpenFlowcharts: () -> Unit = {},
-    onOpenCustomizer: (() -> Unit)? = null
+    onOpenCustomizer: (() -> Unit)? = null,
+    onOpenProServices: () -> Unit = {}
 ) {
     val ext = LocalSuperEduColors.current
     var showEditHomeDialog by remember { mutableStateOf(false) }
@@ -648,6 +649,76 @@ fun HomeDashboardScreen(
                 glowColor1 = glowColor1,
                 glowColor2 = glowColor2
             )
+        }
+
+        // Pro Coaching Services Hub Entry Banner
+        item {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(
+                        Brush.linearGradient(
+                            listOf(Color(0xFF1A254B), Color(0xFF131C38), Color(0xFF2B1B40))
+                        )
+                    )
+                    .border(
+                        1.dp,
+                        SaffronGold.copy(alpha = 0.55f),
+                        RoundedCornerShape(20.dp)
+                    )
+                    .clickable { onOpenProServices() }
+                    .testTag("home_pro_services_banner")
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(SaffronGold.copy(alpha = 0.18f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.WorkspacePremium,
+                            contentDescription = "Pro Coaching Suite",
+                            tint = SaffronGold,
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Pro Coaching Suite",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color.White
+                        )
+                        Text(
+                            text = "Rankings • Syllabus • Planner • ID Card • Fees • Support",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFFCBD5E1),
+                            maxLines = 1
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(SaffronGold)
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = "OPEN",
+                            color = Color(0xFF0B0E17),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                }
+            }
         }
 
         // Bento-Grid Feature Hub Header

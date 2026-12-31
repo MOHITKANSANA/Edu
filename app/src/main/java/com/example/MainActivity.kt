@@ -402,6 +402,55 @@ private fun SuperEduApp(
         com.example.util.AppUiOverrides.fromJson(homeConfig?.tileOverridesJson)
     }
     var showAppCustomizer by remember { mutableStateOf(false) }
+    var showProServicesHub by remember { mutableStateOf(false) }
+    var activeProModule by remember { mutableStateOf<com.example.ui.screens.pro.ProModule?>(null) }
+    val proContext = LocalContext.current
+    val proController = remember(currentUid, vm.isRuntimeAdmin) {
+        com.example.viewmodel.ProServicesController(
+            context = proContext.applicationContext,
+            currentUid = currentUid,
+            isAdmin = vm.isRuntimeAdmin,
+            onRewardXp = { xp, mins -> vm.rewardXp(xp, mins) },
+            onToast = { msg -> vm.showToast(msg) }
+        )
+    }
+    DisposableEffect(proController) {
+        onDispose { proController.dispose() }
+    }
+    val trustController = remember(currentUid, vm.isRuntimeAdmin) {
+        com.example.viewmodel.TrustAndScholarshipController(
+            context = proContext.applicationContext,
+            currentUid = currentUid,
+            isAdmin = vm.isRuntimeAdmin,
+            onRewardXp = { xp, mins -> vm.rewardXp(xp, mins) },
+            onToast = { msg -> vm.showToast(msg) }
+        )
+    }
+    DisposableEffect(trustController) {
+        onDispose { trustController.dispose() }
+    }
+    val trustController = remember(currentUid, vm.isRuntimeAdmin) {
+        com.example.viewmodel.TrustAndScholarshipController(
+            context = proContext.applicationContext,
+            currentUid = currentUid,
+            isAdmin = vm.isRuntimeAdmin,
+            onRewardXp = { xp, mins -> vm.rewardXp(xp, mins) },
+            onToast = { msg -> vm.showToast(msg) }
+        )
+    }
+    DisposableEffect(trustController) {
+        onDispose { trustController.dispose() }
+    }
+    LaunchedEffect(studentName, userDistrict, selectedExamId, stats.xpPoints, stats.streakDays, userPhotoUrl) {
+        proController.syncMyLeaderboard(
+            displayName = studentName,
+            district = userDistrict,
+            selectedExamId = selectedExamId,
+            xpPoints = stats.xpPoints.toLong(),
+            streakDays = stats.streakDays.toLong().coerceAtLeast(1L),
+            photoUrl = userPhotoUrl.orEmpty()
+        )
+    }
     val battleSessionState by vm.battleSessionState.collectAsStateWithLifecycle()
 
     LaunchedEffect(statusToast) {
@@ -419,10 +468,10 @@ private fun SuperEduApp(
     }
 
     // Centralized BackHandler so Back never abruptly exits app from sub-screens or non-Home tabs
-    BackHandler(enabled = drawerState.isOpen && !showAdminPanel && !showProfileEditScreen && !showGalleryVideoTrial && activeFullScreenPdf == null && activeLecture == null && activeCourseStudy == null && activeSeriesTestRunner == null && !showCurrentAffairsScreen) {
+    BackHandler(enabled = drawerState.isOpen && !showAdminPanel && !showProServicesHub && !showProfileEditScreen && !showGalleryVideoTrial && activeFullScreenPdf == null && activeLecture == null && activeCourseStudy == null && activeSeriesTestRunner == null && !showCurrentAffairsScreen) {
         drawerScope.launch { drawerState.close() }
     }
-    BackHandler(enabled = !drawerState.isOpen && currentScreen == AppScreen.MAIN && selectedTab != MainTab.HOME && !showAdminPanel && !showProfileEditScreen && !showGalleryVideoTrial && activeFullScreenPdf == null && activeLecture == null && activeCourseStudy == null && activeSeriesTestRunner == null && !showCurrentAffairsScreen && !showPinkOmrPage && !showMainsEvalScreen) {
+    BackHandler(enabled = !drawerState.isOpen && currentScreen == AppScreen.MAIN && selectedTab != MainTab.HOME && !showAdminPanel && !showProServicesHub && !showProfileEditScreen && !showGalleryVideoTrial && activeFullScreenPdf == null && activeLecture == null && activeCourseStudy == null && activeSeriesTestRunner == null && !showCurrentAffairsScreen && !showPinkOmrPage && !showMainsEvalScreen) {
         vm.selectTab(MainTab.HOME)
     }
 
@@ -494,6 +543,32 @@ private fun SuperEduApp(
                     onBack = { showAppCustomizer = false }
                 )
             }
+            showProServicesHub -> {
+                com.example.ui.screens.pro.ProServicesHubScreen(
+                    controller = proController,
+                    activeModule = activeProModule,
+                    onOpenModule = { activeProModule = it },
+                    studentName = studentName,
+                    district = userDistrict,
+                    examLabel = activeExam.title,
+                    selectedExamId = selectedExamId,
+                    xpPoints = stats.xpPoints.toLong(),
+                    streakDays = stats.streakDays.toLong().coerceAtLeast(1L),
+                    photoUrl = userPhotoUrl.orEmpty(),
+                    batches = batches,
+                    questions = questions,
+                    onToggleMistake = vm::markQuestionMistake,
+                    onToggleBookmark = vm::toggleQuestionBookmark,
+                    onRewardXp = vm::rewardXp,
+                    onToast = vm::showToast,
+                    onBack = {
+                        activeProModule = null
+                        showProServicesHub = false
+                    },
+                    trustController = trustController,
+                    onOpenPdf = { t, u -> vm.openFullScreenPdf(t, u) }
+                )
+            }
             showAdminPanel -> {
                 AdminPanelScreen(
                     users = allUsers,
@@ -557,7 +632,9 @@ private fun SuperEduApp(
                     },
                     homeConfig = homeConfig,
                     onSaveHomeConfig = vm::saveHomeConfig,
-                    onOpenAppCustomizer = { showAppCustomizer = true }
+                    onOpenAppCustomizer = { showAppCustomizer = true },
+                    proController = proController,
+                    trustController = trustController
                 )
             }
             showMainsEvalScreen -> {
@@ -881,6 +958,39 @@ private fun SuperEduApp(
                                                 selected = selectedTab == MainTab.TESTS,
                                                 onClick = { vm.selectTab(MainTab.TESTS); drawerScope.launch { drawerState.close() } }
                                             )
+                                            NavigationDrawerItem(
+                                                label = { Text("Pro Coaching Suite", fontWeight = FontWeight.Bold, color = SaffronGold) },
+                                                icon = { Icon(Icons.Filled.WorkspacePremium, contentDescription = null, tint = SaffronGold) },
+                                                selected = showProServicesHub,
+                                                onClick = {
+                                                    activeProModule = null
+                                                    showProServicesHub = true
+                                                    drawerScope.launch { drawerState.close() }
+                                                },
+                                                modifier = Modifier.testTag("drawer_pro_suite_btn")
+                                            )
+                                            NavigationDrawerItem(
+                                                label = { Text("Privacy Policy & Terms") },
+                                                icon = { Icon(Icons.Filled.PrivacyTip, contentDescription = null, tint = ElectricCyan) },
+                                                selected = false,
+                                                onClick = {
+                                                    activeProModule = com.example.ui.screens.pro.ProModule.PRIVACY_TERMS
+                                                    showProServicesHub = true
+                                                    drawerScope.launch { drawerState.close() }
+                                                },
+                                                modifier = Modifier.testTag("drawer_privacy_btn")
+                                            )
+                                            NavigationDrawerItem(
+                                                label = { Text("Privacy Policy & Terms") },
+                                                icon = { Icon(Icons.Filled.PrivacyTip, contentDescription = null, tint = ElectricCyan) },
+                                                selected = false,
+                                                onClick = {
+                                                    activeProModule = com.example.ui.screens.pro.ProModule.PRIVACY_TERMS
+                                                    showProServicesHub = true
+                                                    drawerScope.launch { drawerState.close() }
+                                                },
+                                                modifier = Modifier.testTag("drawer_privacy_btn")
+                                            )
 
                                             if (vm.isRuntimeAdmin) {
                                                 HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
@@ -978,7 +1088,11 @@ private fun SuperEduApp(
                                                     showSmartTools = false
                                                     vm.selectTab(MainTab.TOOLS)
                                                 },
-                                                onOpenCustomizer = { showAppCustomizer = true }
+                                                onOpenCustomizer = { showAppCustomizer = true },
+                                                onOpenProServices = {
+                                                    activeProModule = null
+                                                    showProServicesHub = true
+                                                }
                                             )
                                             MainTab.BATCHES -> BatchesScreen(
                                                 batches = batches,

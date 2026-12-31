@@ -115,7 +115,9 @@ fun AdminPanelScreen(
     onOpenGalleryVideoTrial: () -> Unit = {},
     homeConfig: CloudHomeConfig? = null,
     onSaveHomeConfig: (String, String, String, String, String, String, String) -> Unit = { _, _, _, _, _, _, _ -> },
-    onOpenAppCustomizer: (() -> Unit)? = null
+    onOpenAppCustomizer: (() -> Unit)? = null,
+    proController: com.example.viewmodel.ProServicesController? = null,
+    trustController: com.example.viewmodel.TrustAndScholarshipController? = null
 ) {
     BackHandler { onBack() }
 
@@ -263,7 +265,13 @@ fun AdminPanelScreen(
                     "CA & MCQs",
                     "Broadcast (${notifications.size})",
                     "Chat ($totalChats)",
-                    "DB Backup"
+                    "DB Backup",
+                    "Analytics",
+                    "Timetable",
+                    "Fees & Coupons",
+                    "Support Desk",
+                    "Scholarship",
+                    "Web & Trust"
                 ).forEachIndexed { idx, label ->
                     Tab(selected = activeTab == idx, onClick = {
                         activeTab = idx
@@ -319,7 +327,13 @@ fun AdminPanelScreen(
                 9 -> AdminAffairsQuestionsTab(currentAffairs, questions, onSaveAffair, onDeleteAffair, onSaveQuestion, onDeleteQuestion)
                 10 -> AdminBroadcastTab(notifications, onSendBroadcast, onDeleteNotification)
                 11 -> AdminChatModerationTab(cloudChatMessages, localChatMessages, onDeleteCloudChat, onDeleteLocalChat)
-                else -> AdminBackupTab(backupJson, onGetExportJson, onImportJson, onResetData)
+                12 -> AdminBackupTab(backupJson, onGetExportJson, onImportJson, onResetData)
+                13 -> AdminAnalyticsTab(cloudUsers, proController)
+                14 -> AdminTimetableTab(proController)
+                15 -> AdminFeesCouponsTab(proController)
+                16 -> AdminSupportTicketsTab(proController)
+                17 -> AdminScholarshipDeskTab(trustController)
+                else -> AdminWebTrustPortalTab(trustController)
             }
         }
     }
