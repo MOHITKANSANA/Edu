@@ -1,0 +1,168 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Setup Gradle 9.3.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+          cache-read-only: false
+
+      - name: Accept Android SDK Licenses & Prepare SDK
+        shell: bash
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "sdk.dir=$SDK_ROOT" > local.properties
+
+          SDKMANAGER=$(command -v sdkmanager || find "$SDK_ROOT/cmdline-tools" -name sdkmanager 2>/dev/null | head -n 1 || true)
+          if [ -n "$SDKMANAGER" ]; then
+            echo "Found sdkmanager: $SDKMANAGER"
+            yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+            "$SDKMANAGER" --install "platform-tools" "platforms;android-36" "build-tools;36.0.0" || true
+            API37_PKG=$("$SDKMANAGER" --list 2>/dev/null | awk '/platforms;android-37/{print $1; exit}')
+            if [ -n "$API37_PKG" ]; then
+              echo "Installing $API37_PKG"
+              "$SDKMANAGER" --install "$API37_PKG" || true
+            fi
+            BT37_PKG=$("$SDKMANAGER" --list 2>/dev/null | awk '/build-tools;37/{print $1; exit}')
+            if [ -n "$BT37_PKG" ]; then
+              echo "Installing $BT37_PKG"
+              "$SDKMANAGER" --install "$BT37_PKG" || true
+            fi
+          fi
+
+      - name: Prepare debug keystore
+        shell: bash
+        run: |
+          if [ ! -f "debug.keystore" ]; then
+            if [ -f "debug.keystore.base64" ]; then
+              tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore
+              echo "Restored debug.keystore from debug.keystore.base64."
+            else
+              echo "::warning::debug.keystore.base64 missing! Generated a new keystore — Google Sign-In requires adding this APK SHA-1 to Firebase Console!"
+              keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+            fi
+          fi
+          ls -lh debug.keystore
+          keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -E "SHA1:|SHA256:" || true
+
+      - name: Check / Restore google-services.json
+        shell: bash
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ ! -f "app/google-services.json" ] && [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            echo "$GOOGLE_SERVICES_JSON" > app/google-services.json
+            echo "Restored app/google-services.json from GitHub Secret."
+          fi
+          if [ ! -f "app/google-services.json" ]; then
+            CANDIDATE=$(find . -maxdepth 2 -name "google-services*.json" -not -path "./app/build/*" -not -path "./.git/*" | sort | head -n 1 || true)
+            if [ -n "$CANDIDATE" ]; then
+              cp "$CANDIDATE" app/google-services.json
+              echo "Copied $CANDIDATE to app/google-services.json"
+            fi
+          fi
+          if [ -f "app/google-services.json" ]; then
+            echo "app/google-services.json ready:"
+            ls -lh app/google-services.json
+            grep -E '"project_id"|"package_name"' app/google-services.json | head -n 4 || true
+          else
+            echo "::warning::app/google-services.json is missing! Upload google-services.json to app/google-services.json (or repo root) or add GOOGLE_SERVICES_JSON secret for Firebase/Google Sign-In."
+          fi
+
+      - name: Build Debug APK
+        shell: bash
+        run: |
+          chmod +x gradlew || true
+          set -o pipefail
+          # Disable configuration-cache & limit workers on CI to avoid Gradle 9 NoIsolationWorkerFactory crashes
+          BUILD_CMD="./gradlew :app:assembleDebug --no-daemon --no-configuration-cache --no-build-cache -Dorg.gradle.workers.max=2 -Dorg.gradle.jvmargs=-Xmx3g -Pkotlin.compiler.execution.strategy=in-process --stacktrace"
+          if [ ! -f "gradlew" ] || [ ! -f "gradle/wrapper/gradle-wrapper.jar" ]; then
+            BUILD_CMD="gradle :app:assembleDebug --no-daemon --no-configuration-cache --no-build-cache -Dorg.gradle.workers.max=2 -Dorg.gradle.jvmargs=-Xmx3g -Pkotlin.compiler.execution.strategy=in-process --stacktrace"
+          fi
+          if ! $BUILD_CMD 2>&1 | tee gradle-build.log; then
+            echo "### Root Cause Summary" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            grep -n -E "(^FAILURE:|^> Task .* FAILED|Caused by:|Exception:|Error:)" gradle-build.log | head -n 60 >> "$GITHUB_STEP_SUMMARY" || true
+            echo "--- Tail ---" >> "$GITHUB_STEP_SUMMARY"
+            head -n 80 gradle-build.log | tail -n 30 >> "$GITHUB_STEP_SUMMARY" || true
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          ls -lh app/build/outputs/apk/debug/
+
+      - name: Upload Debug APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SUPER-RAS-RAJASTHAN-DEBUG-APK
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Prepare Release Keystore
+        if: ${{ secrets.STORE_PASSWORD != '' && secrets.KEY_PASSWORD != '' }}
+        shell: bash
+        env:
+          UPLOAD_KEYSTORE_BASE64: ${{ secrets.UPLOAD_KEYSTORE_BASE64 }}
+        run: |
+          if [ ! -f "my-upload-key.jks" ] && [ -n "$UPLOAD_KEYSTORE_BASE64" ]; then
+            echo "$UPLOAD_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > my-upload-key.jks
+            echo "Restored my-upload-key.jks from GitHub Secret."
+          fi
+          if [ -f "my-upload-key.jks" ]; then
+            ls -lh my-upload-key.jks
+          else
+            echo "::error::my-upload-key.jks missing! Push my-upload-key.jks or add UPLOAD_KEYSTORE_BASE64 secret."
+            exit 1
+          fi
+
+      - name: Build Signed Release APK
+        if: ${{ secrets.STORE_PASSWORD != '' && secrets.KEY_PASSWORD != '' }}
+        shell: bash
+        env:
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew || true
+          set -o pipefail
+          BUILD_CMD="./gradlew :app:assembleRelease --no-daemon --no-configuration-cache --no-build-cache -Dorg.gradle.workers.max=2 -Dorg.gradle.jvmargs=-Xmx3g -Pkotlin.compiler.execution.strategy=in-process --stacktrace"
+          if [ ! -f "gradlew" ] || [ ! -f "gradle/wrapper/gradle-wrapper.jar" ]; then
+            BUILD_CMD="gradle :app:assembleRelease --no-daemon --no-configuration-cache --no-build-cache -Dorg.gradle.workers.max=2 -Dorg.gradle.jvmargs=-Xmx3g -Pkotlin.compiler.execution.strategy=in-process --stacktrace"
+          fi
+          if ! $BUILD_CMD 2>&1 | tee gradle-release-build.log; then
+            echo "### Release Build Root Cause" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            grep -n -E "(^FAILURE:|^> Task .* FAILED|Caused by:|Exception:|Error:)" gradle-release-build.log | head -n 60 >> "$GITHUB_STEP_SUMMARY" || true
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          ls -lh app/build/outputs/apk/release/
+
+      - name: Upload Release APK Artifact
+        if: ${{ secrets.STORE_PASSWORD != '' && secrets.KEY_PASSWORD != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: SUPER-RAS-RAJASTHAN-RELEASE-APK
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 30
