@@ -162,7 +162,16 @@
       "description": "Student classroom chat messages visible and moderatable in the Admin Panel."
     },
     "/live_matches/{matchId}": {
-      "description": "Real-time 1v1 quiz battle matchmaking rooms."
+      "description": "Real-time 1v1 quiz battle matchmaking rooms with 25-50 AI questions."
+    },
+    "/cms_public_group_messages/{msgId}": {
+      "description": "Public student and teacher discussion group in Courses supporting images and Good Doubt highlights."
+    },
+    "/cms_flowcharts/{chartId}": {
+      "description": "Admin-editable colorful visual flowcharts synced to all devices."
+    },
+    "/cms_home_config/{configId}": {
+      "description": "Admin-editable Home Screen headers, announcement banner, and Super Hub tile labels synced to all devices."
     }
   }
 }

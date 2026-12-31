@@ -270,9 +270,60 @@ service cloud.firestore {
              data.guestUid is string && data.guestUid.size() <= 128 &&
              data.guestName is string && data.guestName.size() <= 100 &&
              data.examTag is string && data.examTag.size() <= 80 &&
+             (!('topic' in data) || (data.topic is string && data.topic.size() <= 160)) &&
+             (!('questionCount' in data) || (data.questionCount is int && data.questionCount >= 1 && data.questionCount <= 50)) &&
+             (!('questionsJson' in data) || (data.questionsJson is string && data.questionsJson.size() <= 140000)) &&
              data.status is string && data.status in ['waiting', 'active', 'finished'] &&
              data.hostScore is int && data.hostScore >= 0 && data.hostScore <= 10000 &&
              data.guestScore is int && data.guestScore >= 0 && data.guestScore <= 10000 &&
+             (!('hostAnsweredCount' in data) || (data.hostAnsweredCount is int && data.hostAnsweredCount >= 0 && data.hostAnsweredCount <= 60)) &&
+             (!('guestAnsweredCount' in data) || (data.guestAnsweredCount is int && data.guestAnsweredCount >= 0 && data.guestAnsweredCount <= 60)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCmsPublicGroupMessage(data) {
+      return data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128 &&
+             data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 120 &&
+             data.senderPhotoUrl is string && data.senderPhotoUrl.size() <= 600 &&
+             data.senderColorIndex is int && data.senderColorIndex >= 0 && data.senderColorIndex <= 20 &&
+             data.teacher is bool &&
+             data.message is string && data.message.size() <= 2000 &&
+             data.imageUrl is string && data.imageUrl.size() <= 700000 &&
+             (data.message.size() >= 1 || data.imageUrl.size() >= 1) &&
+             data.goodDoubt is bool &&
+             data.timestampLabel is string && data.timestampLabel.size() <= 30 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidCmsFlowchart(data) {
+      return data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             data.chartIdNum is int && data.chartIdNum >= 1 && data.chartIdNum <= 100000 &&
+             data.code is string && data.code.size() >= 1 && data.code.size() <= 32 &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 60 &&
+             data.examTag is string && data.examTag.size() >= 1 && data.examTag.size() <= 60 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 220 &&
+             data.rootNode is string && data.rootNode.size() >= 1 && data.rootNode.size() <= 220 &&
+             data.stepsJoined is string && data.stepsJoined.size() >= 1 && data.stepsJoined.size() <= 3000 &&
+             data.shortNote is string && data.shortNote.size() <= 3000 &&
+             data.memoryTrick is string && data.memoryTrick.size() <= 500 &&
+             data.paletteIndex is int && data.paletteIndex >= 0 && data.paletteIndex <= 50 &&
+             data.deleted is bool &&
+             data.published is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCmsHomeConfig(data) {
+      return data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             data.heroBadge is string && data.heroBadge.size() <= 100 &&
+             data.heroTitle is string && data.heroTitle.size() >= 1 && data.heroTitle.size() <= 160 &&
+             data.heroSubtitle is string && data.heroSubtitle.size() <= 300 &&
+             data.hubTitle is string && data.hubTitle.size() >= 1 && data.hubTitle.size() <= 100 &&
+             data.hubSubtitle is string && data.hubSubtitle.size() <= 100 &&
+             data.announcement is string && data.announcement.size() <= 400 &&
+             data.tileOverridesJson is string && data.tileOverridesJson.size() <= 8000 &&
+             data.published is bool &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
@@ -563,7 +614,7 @@ service cloud.firestore {
       allow delete: if isValidId(msgId) && isSignedIn() && (isAdmin() || existing().senderUid == request.auth.uid);
     }
 
-    // Real-Time 1v1 Live Quiz Matchmaking Rooms
+    // Real-Time 1v1 Live Quiz Matchmaking Rooms (25-50 AI Questions + Score Sync)
     match /live_matches/{matchId} {
       allow get: if isValidId(matchId) && isSignedIn();
       allow list: if isSignedIn() && existing().status == 'waiting';
@@ -573,7 +624,7 @@ service cloud.firestore {
                        incoming().hostUid == request.auth.uid &&
                        incoming().status == 'waiting' &&
                        incoming().keys().hasAll(['hostUid', 'hostName', 'guestUid', 'guestName', 'examTag', 'status', 'hostScore', 'guestScore', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['hostUid', 'hostName', 'guestUid', 'guestName', 'examTag', 'status', 'hostScore', 'guestScore', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['hostUid', 'hostName', 'guestUid', 'guestName', 'examTag', 'topic', 'questionCount', 'questionsJson', 'status', 'hostScore', 'guestScore', 'hostAnsweredCount', 'guestAnsweredCount', 'createdAt', 'updatedAt']) &&
                        isValidLiveMatch(incoming());
 
       allow update: if isValidId(matchId) &&
@@ -581,6 +632,7 @@ service cloud.firestore {
                        isValidLiveMatch(incoming()) &&
                        incoming().hostUid == existing().hostUid &&
                        incoming().createdAt == existing().createdAt &&
+                       incoming().keys().hasOnly(['hostUid', 'hostName', 'guestUid', 'guestName', 'examTag', 'topic', 'questionCount', 'questionsJson', 'status', 'hostScore', 'guestScore', 'hostAnsweredCount', 'guestAnsweredCount', 'createdAt', 'updatedAt']) &&
                        (
                          request.auth.uid == existing().hostUid ||
                          request.auth.uid == existing().guestUid ||
@@ -588,6 +640,77 @@ service cloud.firestore {
                        );
 
       allow delete: if isValidId(matchId) && isSignedIn() && (request.auth.uid == existing().hostUid || isAdmin());
+    }
+
+    // Public Group Chat inside Courses (All Students & Teachers chat + send images + highlight good doubts)
+    match /cms_public_group_messages/{msgId} {
+      allow get: if isValidId(msgId) && isSignedIn();
+      allow list: if isSignedIn();
+
+      allow create: if isValidId(msgId) &&
+                       isSignedIn() &&
+                       incoming().senderUid == request.auth.uid &&
+                       incoming().keys().hasAll(['senderUid', 'senderName', 'senderPhotoUrl', 'senderColorIndex', 'teacher', 'message', 'imageUrl', 'goodDoubt', 'timestampLabel', 'createdAt']) &&
+                       incoming().keys().hasOnly(['senderUid', 'senderName', 'senderPhotoUrl', 'senderColorIndex', 'teacher', 'message', 'imageUrl', 'goodDoubt', 'timestampLabel', 'createdAt']) &&
+                       isValidCmsPublicGroupMessage(incoming()) &&
+                       (incoming().teacher == false || isAdmin());
+
+      allow update: if isValidId(msgId) &&
+                       isSignedIn() &&
+                       isValidCmsPublicGroupMessage(incoming()) &&
+                       incoming().senderUid == existing().senderUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         incoming().diff(existing()).affectedKeys().hasOnly(['goodDoubt']) ||
+                         (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['goodDoubt', 'message', 'imageUrl'])) ||
+                         (request.auth.uid == existing().senderUid && incoming().diff(existing()).affectedKeys().hasOnly(['goodDoubt', 'message', 'imageUrl']))
+                       );
+
+      allow delete: if isValidId(msgId) && isSignedIn() && (isAdmin() || existing().senderUid == request.auth.uid);
+    }
+
+    // Editable Shared Flowcharts (synced across all devices; writes admin-only)
+    match /cms_flowcharts/{chartId} {
+      allow get: if isValidId(chartId) && (existing().published == true || isAdmin());
+      allow list: if existing().published == true || isAdmin();
+
+      allow create: if isValidId(chartId) &&
+                       isAdmin() &&
+                       incoming().ownerUid == request.auth.uid &&
+                       incoming().keys().hasAll(['ownerUid', 'chartIdNum', 'code', 'category', 'examTag', 'title', 'rootNode', 'stepsJoined', 'shortNote', 'memoryTrick', 'paletteIndex', 'deleted', 'published', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['ownerUid', 'chartIdNum', 'code', 'category', 'examTag', 'title', 'rootNode', 'stepsJoined', 'shortNote', 'memoryTrick', 'paletteIndex', 'deleted', 'published', 'createdAt', 'updatedAt']) &&
+                       isValidCmsFlowchart(incoming());
+
+      allow update: if isValidId(chartId) &&
+                       isAdmin() &&
+                       isValidCmsFlowchart(incoming()) &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['chartIdNum', 'code', 'category', 'examTag', 'title', 'rootNode', 'stepsJoined', 'shortNote', 'memoryTrick', 'paletteIndex', 'deleted', 'published', 'updatedAt']);
+
+      allow delete: if isValidId(chartId) && isAdmin();
+    }
+
+    // Editable Home Screen Configuration (read on all devices; writes admin-only)
+    match /cms_home_config/{configId} {
+      allow get: if isValidId(configId) && (existing().published == true || isAdmin());
+      allow list: if existing().published == true || isAdmin();
+
+      allow create: if isValidId(configId) &&
+                       isAdmin() &&
+                       incoming().ownerUid == request.auth.uid &&
+                       incoming().keys().hasAll(['ownerUid', 'heroBadge', 'heroTitle', 'heroSubtitle', 'hubTitle', 'hubSubtitle', 'announcement', 'tileOverridesJson', 'published', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['ownerUid', 'heroBadge', 'heroTitle', 'heroSubtitle', 'hubTitle', 'hubSubtitle', 'announcement', 'tileOverridesJson', 'published', 'createdAt', 'updatedAt']) &&
+                       isValidCmsHomeConfig(incoming());
+
+      allow update: if isValidId(configId) &&
+                       isAdmin() &&
+                       isValidCmsHomeConfig(incoming()) &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['heroBadge', 'heroTitle', 'heroSubtitle', 'hubTitle', 'hubSubtitle', 'announcement', 'tileOverridesJson', 'published', 'updatedAt']);
+
+      allow delete: if isValidId(configId) && isAdmin();
     }
 
     // Shared Rajasthan 50-Fact Slider (read by all devices; writes admin-only)

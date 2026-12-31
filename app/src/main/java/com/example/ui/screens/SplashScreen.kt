@@ -1,15 +1,55 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.core.*
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -19,6 +59,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -31,200 +72,240 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
-import com.example.ui.theme.*
+import com.example.ui.theme.CyberViolet
+import com.example.ui.theme.DevanagariFontFamily
+import com.example.ui.theme.ElectricCyan
+import com.example.ui.theme.EmeraldNeon
+import com.example.ui.theme.MagentaPulse
+import com.example.ui.theme.SaffronGold
+import com.example.ui.theme.WarmGold
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-private data class SparkSeed(
+private data class StarSeed(
     val xFrac: Float,
     val baseY: Float,
     val speed: Float,
     val radiusDp: Float,
-    val isGold: Boolean,
+    val colorIndex: Int,
     val phase: Float,
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SplashScreen(
     isReturningUser: Boolean = false,
     onFinished: () -> Unit,
 ) {
     val progress = remember { Animatable(0f) }
-    val emblemScale = remember { Animatable(0.22f) }
-    val emblemTiltY = remember { Animatable(72f) }
+    val emblemScale = remember { Animatable(0.18f) }
+    val emblemTiltX = remember { Animatable(24f) }
+    val emblemTiltY = remember { Animatable(-80f) }
     val emblemAlpha = remember { Animatable(0f) }
-    val haloExpand = remember { Animatable(0.55f) }
+    val haloExpand = remember { Animatable(0.35f) }
     val titleAlpha = remember { Animatable(0f) }
-    val titleOffset = remember { Animatable(42f) }
-    val badgeAlpha = remember { Animatable(0f) }
-    val exitZoom = remember { Animatable(1f) }
+    val titleOffset = remember { Animatable(36f) }
+    val exitScale = remember { Animatable(1f) }
     val exitAlpha = remember { Animatable(1f) }
+
+    var showTagline by remember { mutableStateOf(false) }
+    var showPills by remember { mutableStateOf(false) }
 
     val statusText by remember {
         derivedStateOf {
             when {
-                progress.value < 0.34f -> "Loading Royal Rajasthan Engine..."
-                progress.value < 0.72f -> "Syncing 50 Facts, Red-Pen AI & Lectures..."
-                else -> "पधारो म्हारे देस • Ready!"
+                progress.value < 0.34f -> "Igniting Smart Study Engine..."
+                progress.value < 0.72f -> "Loading Interactive Flowcharts, Courses & Battles..."
+                else -> "पधारो डिजिटल गुरुकुल • Ready!"
             }
         }
     }
 
-    val sparks = remember {
+    val stars = remember {
         listOf(
-            SparkSeed(0.10f, 0.84f, 0.28f, 3.0f, true, 0.0f),
-            SparkSeed(0.19f, 0.62f, 0.22f, 2.2f, false, 0.4f),
-            SparkSeed(0.28f, 0.90f, 0.35f, 3.6f, true, 0.2f),
-            SparkSeed(0.39f, 0.74f, 0.19f, 2.0f, true, 0.7f),
-            SparkSeed(0.52f, 0.88f, 0.30f, 2.8f, false, 0.5f),
-            SparkSeed(0.64f, 0.68f, 0.25f, 3.4f, true, 0.1f),
-            SparkSeed(0.75f, 0.86f, 0.33f, 2.4f, true, 0.8f),
-            SparkSeed(0.84f, 0.58f, 0.21f, 3.2f, false, 0.3f),
-            SparkSeed(0.91f, 0.80f, 0.27f, 2.6f, true, 0.6f),
-            SparkSeed(0.14f, 0.36f, 0.18f, 2.5f, true, 0.9f),
-            SparkSeed(0.86f, 0.30f, 0.20f, 2.8f, false, 0.15f),
-            SparkSeed(0.48f, 0.22f, 0.16f, 2.2f, true, 0.55f),
+            StarSeed(0.08f, 0.86f, 0.32f, 3.0f, 0, 0.0f),
+            StarSeed(0.18f, 0.64f, 0.25f, 2.4f, 1, 0.35f),
+            StarSeed(0.27f, 0.92f, 0.38f, 3.4f, 2, 0.15f),
+            StarSeed(0.38f, 0.75f, 0.22f, 2.1f, 3, 0.65f),
+            StarSeed(0.50f, 0.89f, 0.33f, 2.9f, 0, 0.48f),
+            StarSeed(0.63f, 0.70f, 0.27f, 3.3f, 1, 0.12f),
+            StarSeed(0.74f, 0.87f, 0.35f, 2.5f, 2, 0.78f),
+            StarSeed(0.84f, 0.56f, 0.24f, 3.1f, 3, 0.29f),
+            StarSeed(0.92f, 0.81f, 0.29f, 2.6f, 0, 0.58f),
+            StarSeed(0.13f, 0.34f, 0.21f, 2.5f, 1, 0.88f),
+            StarSeed(0.87f, 0.28f, 0.23f, 2.8f, 2, 0.18f),
+            StarSeed(0.49f, 0.20f, 0.19f, 2.3f, 3, 0.52f),
         )
     }
 
-    val infiniteTransition = rememberInfiniteTransition(label = "royalSplash")
-    val outerMandala by infiniteTransition.animateFloat(
+    val infiniteTransition = rememberInfiniteTransition(label = "cosmicEdSplash")
+    val outerOrbit by infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(16000, easing = LinearEasing), RepeatMode.Restart),
-        label = "outerMandala"
+        animationSpec = infiniteRepeatable(tween(9000, easing = LinearEasing), RepeatMode.Restart),
+        label = "outerOrbit"
     )
-    val innerMandala by infiniteTransition.animateFloat(
+    val innerOrbit by infiniteTransition.animateFloat(
         initialValue = 360f,
         targetValue = 0f,
-        animationSpec = infiniteRepeatable(tween(11000, easing = LinearEasing), RepeatMode.Restart),
-        label = "innerMandala"
+        animationSpec = infiniteRepeatable(tween(6500, easing = LinearEasing), RepeatMode.Restart),
+        label = "innerOrbit"
+    )
+    val rippleWave by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Restart),
+        label = "rippleWave"
+    )
+    val auroraShift by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2.0 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(tween(5200, easing = LinearEasing), RepeatMode.Restart),
+        label = "auroraShift"
     )
     val breathe by infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        animationSpec = infiniteRepeatable(tween(1500, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "breathe"
     )
-    val sparkClock by infiniteTransition.animateFloat(
+    val starClock by infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(3800, easing = LinearEasing), RepeatMode.Restart),
-        label = "sparkClock"
+        animationSpec = infiniteRepeatable(tween(3400, easing = LinearEasing), RepeatMode.Restart),
+        label = "starClock"
     )
     val sweepX by infiniteTransition.animateFloat(
-        initialValue = -260f,
-        targetValue = 440f,
-        animationSpec = infiniteRepeatable(tween(1650, easing = FastOutSlowInEasing), RepeatMode.Restart),
-        label = "sweep"
-    )
-    val bgZoom by infiniteTransition.animateFloat(
-        initialValue = 1.0f,
-        targetValue = 1.12f,
-        animationSpec = infiniteRepeatable(tween(4200, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "bgZoom"
+        initialValue = -220f,
+        targetValue = 420f,
+        animationSpec = infiniteRepeatable(tween(1550, easing = FastOutSlowInEasing), RepeatMode.Restart),
+        label = "sweepX"
     )
 
     LaunchedEffect(Unit) {
-        launch { emblemAlpha.animateTo(1f, tween(340)) }
+        launch { emblemAlpha.animateTo(1f, tween(320)) }
         launch {
             emblemScale.animateTo(
                 1f,
-                spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow)
+                spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow)
             )
         }
         launch {
             emblemTiltY.animateTo(
                 0f,
-                spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessVeryLow)
+                spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessLow)
             )
         }
         launch {
-            haloExpand.animateTo(
-                1f,
-                tween(850, easing = FastOutSlowInEasing)
+            emblemTiltX.animateTo(
+                0f,
+                spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow)
             )
         }
         launch {
-            delay(220)
-            titleAlpha.animateTo(1f, tween(620))
+            haloExpand.animateTo(1f, tween(760, easing = FastOutSlowInEasing))
         }
         launch {
-            delay(220)
-            titleOffset.animateTo(0f, tween(620, easing = FastOutSlowInEasing))
+            delay(180)
+            titleAlpha.animateTo(1f, tween(520))
         }
         launch {
-            delay(420)
-            badgeAlpha.animateTo(1f, tween(520))
+            delay(180)
+            titleOffset.animateTo(0f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow))
+        }
+        launch {
+            delay(360)
+            showTagline = true
+        }
+        launch {
+            delay(500)
+            showPills = true
         }
     }
 
     LaunchedEffect(Unit) {
-        val totalMs = if (isReturningUser) 1150 else 2350
+        val totalMs = if (isReturningUser) 1200 else 2350
         progress.animateTo(1f, tween(totalMs, easing = FastOutSlowInEasing))
-        delay(if (isReturningUser) 90 else 160)
-        launch { exitZoom.animateTo(1.14f, tween(260, easing = FastOutSlowInEasing)) }
+        delay(if (isReturningUser) 90 else 150)
+        launch { exitScale.animateTo(1.12f, tween(260, easing = FastOutSlowInEasing)) }
         exitAlpha.animateTo(0f, tween(220))
         onFinished()
     }
 
     val density = LocalDensity.current.density
+    val palette = listOf(ElectricCyan, WarmGold, MagentaPulse, EmeraldNeon)
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .scale(exitZoom.value)
+            .scale(exitScale.value)
             .alpha(exitAlpha.value)
             .background(
                 Brush.verticalGradient(
-                    listOf(Color(0xFF140519), Color(0xFF3E0A21), Color(0xFF140519))
+                    listOf(Color(0xFF06091B), Color(0xFF0F1141), Color(0xFF1D114A), Color(0xFF06091B))
                 )
             )
     ) {
-        // Instant-rendering Jaipur Hawa Mahal backdrop with gentle Ken Burns zoom
-        Image(
-            painter = painterResource(R.drawable.img_raj_hero_jaipur),
-            contentDescription = "SUPER RAS RAJASTHAN Backdrop",
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .fillMaxSize()
-                .scale(bgZoom)
-                .alpha(0.30f)
-        )
-
-        // Rich twilight vignette wash
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(
-                            Color(0x55F59E0B),
-                            Color(0xBB3B0A1F),
-                            Color(0xF0140519),
-                        )
-                    )
-                )
-        )
-
-        // Rising twinkling golden spark particles
+        // Futuristic Aurora Wave + Expanding Portal Ripples + Rising Stars
         Canvas(modifier = Modifier.fillMaxSize()) {
-            sparks.forEach { s ->
-                val cycle = (sparkClock + s.phase) % 1f
-                val y = size.height * (s.baseY - cycle * s.speed * 1.4f)
-                val x = size.width * s.xFrac + sin(cycle * Math.PI * 2.0).toFloat() * 14f
-                val twinkle = sin(cycle * Math.PI).toFloat().coerceIn(0f, 1f)
-                val c = if (s.isGold) WarmGold else ElectricCyan
+            // Subtle glowing aurora ribbon waves
+            for (waveIdx in 0 until 2) {
+                val baseY = size.height * (if (waveIdx == 0) 0.28f else 0.72f)
+                val waveColor = if (waveIdx == 0) ElectricCyan.copy(alpha = 0.14f) else MagentaPulse.copy(alpha = 0.12f)
+                val path = Path()
+                path.moveTo(0f, baseY)
+                var x = 0f
+                while (x <= size.width + 24f) {
+                    val norm = x / size.width.coerceAtLeast(1f)
+                    val y = baseY + sin(norm * 5f + auroraShift + waveIdx * 1.4f) * 34.dp.toPx()
+                    path.lineTo(x, y)
+                    x += 24f
+                }
+                drawPath(
+                    path = path,
+                    brush = Brush.horizontalGradient(listOf(Color.Transparent, waveColor, CyberViolet.copy(alpha = 0.16f), Color.Transparent)),
+                    style = Stroke(width = 28.dp.toPx())
+                )
+            }
+
+            // Concentric portal radar ripples expanding from center
+            val cx = center.x
+            val cy = size.height * 0.43f
+            for (rIdx in 0 until 3) {
+                val phase = (rippleWave + rIdx / 3f) % 1f
+                val radius = (70.dp.toPx() + phase * (size.minDimension * 0.52f))
+                val alpha = (1f - phase) * 0.34f
+                val col = when (rIdx) {
+                    0 -> ElectricCyan
+                    1 -> MagentaPulse
+                    else -> SaffronGold
+                }
                 drawCircle(
-                    color = c.copy(alpha = 0.65f * twinkle),
+                    color = col.copy(alpha = alpha),
+                    radius = radius,
+                    center = Offset(cx, cy),
+                    style = Stroke(width = (2.4f - phase * 1.4f).dp.toPx())
+                )
+            }
+
+            // Rising colorful smart particles
+            stars.forEach { s ->
+                val cycle = (starClock + s.phase) % 1f
+                val y = size.height * (s.baseY - cycle * s.speed * 1.35f)
+                val x = size.width * s.xFrac + sin(cycle * PI * 2.0).toFloat() * 16f
+                val twinkle = sin(cycle * PI).toFloat().coerceIn(0f, 1f)
+                val c = palette[s.colorIndex % palette.size]
+                drawCircle(
+                    color = c.copy(alpha = 0.72f * twinkle),
                     radius = s.radiusDp.dp.toPx() * (0.7f + 0.5f * twinkle),
                     center = Offset(x, y)
                 )
                 drawCircle(
-                    color = Color.White.copy(alpha = 0.55f * twinkle),
-                    radius = (s.radiusDp * 0.42f).dp.toPx(),
+                    color = Color.White.copy(alpha = 0.6f * twinkle),
+                    radius = (s.radiusDp * 0.4f).dp.toPx(),
                     center = Offset(x, y)
                 )
             }
@@ -234,140 +315,128 @@ fun SplashScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(horizontal = 28.dp, vertical = 40.dp),
+                .padding(horizontal = 24.dp, vertical = 32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(
-                text = "॥ जय जय राजस्थान ॥",
-                fontFamily = DevanagariFontFamily,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.2.sp,
-                color = WarmGold.copy(alpha = titleAlpha.value)
-            )
+            // Top Futuristic Pill Badge
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = Color.White.copy(alpha = 0.08f),
+                border = BorderStroke(1.dp, Brush.horizontalGradient(listOf(ElectricCyan, MagentaPulse, SaffronGold))),
+                modifier = Modifier.alpha(titleAlpha.value)
+            ) {
+                Text(
+                    text = "✦ MODERN DIGITAL EDUCATION PLATFORM ✦",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 1.2.sp,
+                    color = ElectricCyan,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                )
+            }
 
+            // Center 3D Animated New Education Icon Portal
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(
                     contentAlignment = Alignment.Center,
-                    modifier = Modifier.size(260.dp)
+                    modifier = Modifier.size(248.dp)
                 ) {
-                    // Radial breathing royal aura behind crest
+                    // Radial neon aura
                     Box(
                         modifier = Modifier
-                            .size((210f + breathe * 34f).dp)
+                            .size((196f + breathe * 34f).dp)
                             .scale(haloExpand.value)
                             .clip(CircleShape)
                             .background(
                                 Brush.radialGradient(
                                     colors = listOf(
-                                        WarmGold.copy(alpha = 0.38f + breathe * 0.14f),
-                                        Color(0xFFEC4899).copy(alpha = 0.16f),
+                                        ElectricCyan.copy(alpha = 0.40f + breathe * 0.14f),
+                                        CyberViolet.copy(alpha = 0.24f),
+                                        MagentaPulse.copy(alpha = 0.12f),
                                         Color.Transparent
                                     )
                                 )
                             )
                     )
 
-                    // Outer clockwise 24-jewel filigree mandala ring
+                    // Outer futuristic cyan-gold-magenta telemetry ring
                     Canvas(
                         modifier = Modifier
-                            .size(248.dp)
+                            .size(236.dp)
                             .scale(haloExpand.value)
-                            .rotate(outerMandala)
+                            .rotate(outerOrbit)
                     ) {
                         val r = size.minDimension / 2f - 6.dp.toPx()
                         drawCircle(
                             brush = Brush.sweepGradient(
-                                listOf(WarmGold, Color.Transparent, SaffronGold, ElectricCyan, Color.Transparent, WarmGold)
+                                listOf(ElectricCyan, EmeraldNeon, Color.Transparent, WarmGold, MagentaPulse, Color.Transparent, ElectricCyan)
                             ),
                             radius = r,
                             style = Stroke(
-                                width = 1.8.dp.toPx(),
-                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(18f, 10f), 0f)
+                                width = 2.2.dp.toPx(),
+                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(22f, 10f), 0f)
                             )
                         )
-                        for (i in 0 until 24) {
-                            val angle = Math.toRadians((i * 15).toDouble())
+                        for (i in 0 until 12) {
+                            val angle = Math.toRadians((i * 30).toDouble())
                             val px = center.x + ((r + 2.dp.toPx()) * cos(angle)).toFloat()
                             val py = center.y + ((r + 2.dp.toPx()) * sin(angle)).toFloat()
-                            val isMajor = i % 3 == 0
                             drawCircle(
-                                color = when {
-                                    i % 6 == 0 -> WarmGold
-                                    i % 2 == 0 -> SaffronGold.copy(alpha = 0.85f)
-                                    else -> ElectricCyan.copy(alpha = 0.7f)
-                                },
-                                radius = (if (isMajor) 3.4f else 1.8f).dp.toPx(),
+                                color = palette[i % palette.size],
+                                radius = if (i % 3 == 0) 3.8.dp.toPx() else 2.0.dp.toPx(),
                                 center = Offset(px, py)
                             )
                         }
                     }
 
-                    // Inner counter-clockwise royal sunburst ring
+                    // Inner counter-rotating arc ring
                     Canvas(
                         modifier = Modifier
-                            .size(204.dp)
+                            .size(196.dp)
                             .scale(haloExpand.value)
-                            .rotate(innerMandala)
+                            .rotate(innerOrbit)
                     ) {
-                        val r = size.minDimension / 2f - 4.dp.toPx()
+                        val r = size.minDimension / 2f - 3.dp.toPx()
                         drawCircle(
-                            color = WarmGold.copy(alpha = 0.42f),
+                            brush = Brush.sweepGradient(
+                                listOf(WarmGold, ElectricCyan, Color.Transparent, MagentaPulse, Color.Transparent, WarmGold)
+                            ),
                             radius = r,
-                            style = Stroke(width = 1.2.dp.toPx())
+                            style = Stroke(width = 1.8.dp.toPx())
                         )
-                        for (i in 0 until 12) {
-                            val angle = Math.toRadians((i * 30).toDouble())
-                            val inner = r - 7.dp.toPx()
-                            val outer = r + 3.dp.toPx()
-                            val start = Offset(
-                                center.x + (inner * cos(angle)).toFloat(),
-                                center.y + (inner * sin(angle)).toFloat()
-                            )
-                            val end = Offset(
-                                center.x + (outer * cos(angle)).toFloat(),
-                                center.y + (outer * sin(angle)).toFloat()
-                            )
-                            drawLine(
-                                color = if (i % 2 == 0) WarmGold else ElectricCyan,
-                                start = start,
-                                end = end,
-                                strokeWidth = 2.dp.toPx()
-                            )
-                        }
                     }
 
-                    // Main 3D-entering Royal Crest Emblem with double metallic sheen
+                    // Modern Ed-Tech Emblem with 3D spring flip & diagonal light sweep
                     Box(
                         modifier = Modifier
                             .size(156.dp)
                             .graphicsLayer {
                                 alpha = emblemAlpha.value
-                                val floatScale = 1f + breathe * 0.032f
+                                val floatScale = 1f + breathe * 0.036f
                                 scaleX = emblemScale.value * floatScale
                                 scaleY = emblemScale.value * floatScale
                                 rotationY = emblemTiltY.value
-                                translationY = -breathe * 6f
+                                rotationX = emblemTiltX.value
+                                translationY = -breathe * 7f
                                 cameraDistance = 12f * density
                             }
                             .clip(CircleShape)
                             .border(
-                                width = 3.5.dp,
-                                brush = Brush.linearGradient(
-                                    listOf(WarmGold, Color.White, SaffronGold, Color(0xFFEC4899), WarmGold)
+                                width = 3.dp,
+                                brush = Brush.sweepGradient(
+                                    listOf(ElectricCyan, EmeraldNeon, WarmGold, MagentaPulse, CyberViolet, ElectricCyan)
                                 ),
                                 shape = CircleShape
                             ),
                         contentAlignment = Alignment.Center
                     ) {
                         Image(
-                            painter = painterResource(R.drawable.ic_super_ras_colorful_1798693798295),
-                            contentDescription = "SUPER RAS RAJASTHAN Royal Crest",
+                            painter = painterResource(R.drawable.ic_super_edu_modern_icon),
+                            contentDescription = "SUPER RAS RAJASTHAN Modern Icon",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
                         )
-                        // Primary broad diagonal metallic gleam
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -375,8 +444,8 @@ fun SplashScreen(
                                     Brush.linearGradient(
                                         colors = listOf(
                                             Color.Transparent,
-                                            WarmGold.copy(alpha = 0.42f),
-                                            Color.White.copy(alpha = 0.35f),
+                                            Color.White.copy(alpha = 0.34f),
+                                            ElectricCyan.copy(alpha = 0.24f),
                                             Color.Transparent
                                         ),
                                         start = Offset(sweepX, 0f),
@@ -387,16 +456,16 @@ fun SplashScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(20.dp))
+                Spacer(modifier = Modifier.height(18.dp))
 
                 Text(
                     text = "SUPER RAS RAJASTHAN",
                     style = TextStyle(
                         brush = Brush.horizontalGradient(
-                            listOf(WarmGold, Color.White, SaffronGold, Color(0xFFFDE68A))
+                            listOf(ElectricCyan, Color.White, WarmGold, MagentaPulse, ElectricCyan)
                         ),
-                        fontSize = 27.sp,
-                        letterSpacing = (2.6f - titleAlpha.value * 1.1f).sp,
+                        fontSize = 26.sp,
+                        letterSpacing = (2.4f - titleAlpha.value * 0.9f).sp,
                         fontWeight = FontWeight.ExtraBold
                     ),
                     textAlign = TextAlign.Center,
@@ -407,77 +476,96 @@ fun SplashScreen(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                Text(
-                    text = "RPSC RAS • Sainik • RMS • RIMC • JNV • Class 8–12",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = WarmGold,
-                    fontWeight = FontWeight.SemiBold,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.alpha(badgeAlpha.value)
-                )
+                AnimatedVisibility(
+                    visible = showTagline,
+                    enter = fadeIn(tween(420)) + slideInVertically(tween(420)) { it / 2 }
+                ) {
+                    Text(
+                        text = "डिजिटल शिक्षा का नया अध्याय • Smart Study Arena",
+                        fontFamily = DevanagariFontFamily,
+                        fontSize = 13.5.sp,
+                        color = WarmGold,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center
+                    )
+                }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
-                Box(
-                    modifier = Modifier
-                        .width((215 * titleAlpha.value).dp)
-                        .height(3.dp)
-                        .clip(CircleShape)
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(
-                                    Color.Transparent,
-                                    SaffronGold,
-                                    WarmGold,
-                                    Color(0xFFEC4899),
-                                    Color.Transparent
-                                )
-                            )
+                AnimatedVisibility(
+                    visible = showPills,
+                    enter = fadeIn(tween(450)) + scaleIn(initialScale = 0.85f)
+                ) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally),
+                        verticalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        val pills = listOf(
+                            "RPSC RAS" to ElectricCyan,
+                            "Sainik" to EmeraldNeon,
+                            "RMS • RIMC" to WarmGold,
+                            "JNV" to MagentaPulse,
+                            "Class 8–12" to CyberViolet
                         )
-                )
+                        pills.forEach { (label, col) ->
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = col.copy(alpha = 0.16f),
+                                border = BorderStroke(1.dp, col.copy(alpha = 0.65f))
+                            ) {
+                                Text(
+                                    text = label,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
+            // Bottom Laser Beam Loader
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 16.dp),
+                    .padding(bottom = 14.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 BoxWithConstraints(
                     modifier = Modifier
-                        .fillMaxWidth(0.82f)
-                        .height(12.dp),
+                        .fillMaxWidth(0.84f)
+                        .height(14.dp),
                     contentAlignment = Alignment.CenterStart
                 ) {
                     val barW = maxWidth
-                    // Track
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(7.dp)
                             .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.16f))
+                            .background(Color.White.copy(alpha = 0.14f))
                     ) {
                         Box(
                             modifier = Modifier
                                 .fillMaxHeight()
-                                .fillMaxWidth(progress.value.coerceIn(0.02f, 1f))
+                                .fillMaxWidth(progress.value.coerceIn(0.03f, 1f))
                                 .clip(CircleShape)
                                 .background(
                                     Brush.horizontalGradient(
-                                        listOf(Color(0xFFEC4899), SaffronGold, WarmGold)
+                                        listOf(CyberViolet, ElectricCyan, EmeraldNeon, WarmGold)
                                     )
                                 )
                         )
                     }
-                    // Glowing leading orb
                     Box(
                         modifier = Modifier
-                            .offset(x = (barW - 12.dp) * progress.value.coerceIn(0f, 1f))
-                            .size(12.dp)
+                            .offset(x = (barW - 14.dp) * progress.value.coerceIn(0f, 1f))
+                            .size(14.dp)
                             .clip(CircleShape)
                             .background(
-                                Brush.radialGradient(listOf(Color.White, WarmGold, Color.Transparent))
+                                Brush.radialGradient(listOf(Color.White, ElectricCyan, Color.Transparent))
                             )
                     )
                 }
@@ -490,14 +578,14 @@ fun SplashScreen(
                     Text(
                         text = statusText,
                         fontFamily = DevanagariFontFamily,
-                        fontSize = 13.sp,
-                        color = WarmGold,
+                        fontSize = 12.5.sp,
+                        color = ElectricCyan,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
                         text = "${(progress.value * 100).toInt()}%",
                         style = MaterialTheme.typography.labelLarge,
-                        color = ElectricCyan,
+                        color = WarmGold,
                         fontWeight = FontWeight.ExtraBold
                     )
                 }

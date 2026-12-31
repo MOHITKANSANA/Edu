@@ -274,9 +274,10 @@ test("CMS lectures & Online OMR tests: admin-only writes, student filtered publi
     updatedAt: ts,
   };
 
-  // Unauthenticated denied
-  await assertFails(unauthDb.collection("cms_lectures").where("published", "==", true).get());
-  await assertFails(unauthDb.collection("cms_omr_tests").where("published", "==", true).get());
+  // Unauthenticated cannot read unpublished drafts or unfiltered collection, only published=true
+  await assertSucceeds(unauthDb.collection("cms_lectures").where("published", "==", true).get());
+  await assertSucceeds(unauthDb.collection("cms_omr_tests").where("published", "==", true).get());
+  await assertFails(unauthDb.collection("cms_omr_tests").get());
 
   // Student cannot write
   await assertFails(studentDb.collection("cms_lectures").doc("lec_1").set({ ...lecturePayload, ownerUid: ALICE_UID }));
@@ -341,21 +342,78 @@ test("Broadcast notifications, Current Affairs images, Chat moderation & Live 1v
   }));
   await assertSucceeds(studentDb.collection("cms_affairs").where("published", "==", true).get());
 
-  // Student chat visible to admin, isolated from other students
+  // Student chat visible to signed-in users, deleted by owner/admin
   await assertSucceeds(studentDb.collection("cms_chat_messages").doc("m1").set({
     senderUid: ALICE_UID, lectureId: 1, senderName: "Alice", teacher: false, message: "Doubt in slide 2", timestampLabel: "04:10", createdAt: ts,
   }));
   await assertSucceeds(adminDb.collection("cms_chat_messages").get());
-  await assertFails(otherDb.collection("cms_chat_messages").get());
-  await assertSucceeds(adminDb.collection("cms_chat_messages").doc("m1").delete());
+  await assertSucceeds(otherDb.collection("cms_chat_messages").get());
+  await assertFails(otherDb.collection("cms_chat_messages").doc("m1").delete());
+  await assertSucceeds(studentDb.collection("cms_chat_messages").doc("m1").delete());
 
-  // Live 1v1 matchmaking
+  // Live 1v1 matchmaking with 25-50 AI questions & real-time progress sync
   await assertSucceeds(studentDb.collection("live_matches").doc("lm1").set({
     hostUid: ALICE_UID, hostName: "Alice", guestUid: "", guestName: "", examTag: "RPSC RAS",
-    status: "waiting", hostScore: 0, guestScore: 0, createdAt: ts, updatedAt: ts,
+    topic: "Rajasthan Geography", questionCount: 25, questionsJson: "[]",
+    status: "waiting", hostScore: 0, guestScore: 0, hostAnsweredCount: 0, guestAnsweredCount: 0,
+    createdAt: ts, updatedAt: ts,
   }));
   await assertSucceeds(otherDb.collection("live_matches").where("status", "==", "waiting").get());
+  await assertSucceeds(otherDb.collection("live_matches").doc("lm1").update({
+    guestUid: BOB_UID, guestName: "Bob", status: "active", updatedAt: new Date(Date.now() - 500),
+  }));
   await assertSucceeds(studentDb.collection("live_matches").doc("lm1").delete());
 });
+
+test("Public group chat, editable flowcharts, and editable home config rules", async () => {
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: "mohitkansana82@gmail.com",
+    email_verified: true,
+  }).firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const ts = new Date(Date.now() - 1500);
+
+  // Public group message with image: students can post (teacher=false), highlight goodDoubt, cannot spoof teacher=true
+  await assertFails(aliceDb.collection("cms_public_group_messages").doc("pg1").set({
+    senderUid: ALICE_UID, senderName: "Alice", senderPhotoUrl: "", senderColorIndex: 2,
+    teacher: true, message: "Spoof", imageUrl: "", goodDoubt: false, timestampLabel: "10:00 AM", createdAt: ts,
+  }));
+  await assertSucceeds(aliceDb.collection("cms_public_group_messages").doc("pg1").set({
+    senderUid: ALICE_UID, senderName: "Alice", senderPhotoUrl: "", senderColorIndex: 2,
+    teacher: false, message: "Aravalli ki sabse unchi choti kaunsi hai?", imageUrl: "", goodDoubt: false,
+    timestampLabel: "10:00 AM", createdAt: ts,
+  }));
+  await assertSucceeds(bobDb.collection("cms_public_group_messages").get());
+  await assertSucceeds(bobDb.collection("cms_public_group_messages").doc("pg1").update({ goodDoubt: true }));
+  await assertFails(bobDb.collection("cms_public_group_messages").doc("pg1").delete());
+  await assertSucceeds(aliceDb.collection("cms_public_group_messages").doc("pg1").delete());
+
+  // Editable flowcharts: admin-only writes, published readable
+  await assertFails(aliceDb.collection("cms_flowcharts").doc("fc_200").set({
+    ownerUid: ALICE_UID, chartIdNum: 200, code: "FC-200", category: "Raj Geo", examTag: "RAS",
+    title: "Test", rootNode: "Root", stepsJoined: "Step 1\nStep 2", shortNote: "Note",
+    memoryTrick: "Trick", paletteIndex: 1, deleted: false, published: true, createdAt: ts, updatedAt: ts,
+  }));
+  await assertSucceeds(adminDb.collection("cms_flowcharts").doc("fc_200").set({
+    ownerUid: ADMIN_UID, chartIdNum: 200, code: "FC-200", category: "Raj Geo", examTag: "RAS",
+    title: "Aravalli Peaks", rootNode: "Aravalli", stepsJoined: "Guru Shikhar\nSer", shortNote: "1722m",
+    memoryTrick: "GuSe", paletteIndex: 1, deleted: false, published: true, createdAt: ts, updatedAt: ts,
+  }));
+  await assertSucceeds(aliceDb.collection("cms_flowcharts").where("published", "==", true).get());
+
+  // Editable home config: admin-only writes, published readable
+  await assertFails(aliceDb.collection("cms_home_config").doc("main").set({
+    ownerUid: ALICE_UID, heroBadge: "X", heroTitle: "X", heroSubtitle: "X", hubTitle: "X",
+    hubSubtitle: "X", announcement: "", tileOverridesJson: "{}", published: true, createdAt: ts, updatedAt: ts,
+  }));
+  await assertSucceeds(adminDb.collection("cms_home_config").doc("main").set({
+    ownerUid: ADMIN_UID, heroBadge: "RAS 2026", heroTitle: "SUPER RAS RAJASTHAN",
+    heroSubtitle: "Keep shining!", hubTitle: "Super Hub", hubSubtitle: "10 Tools",
+    announcement: "Live Class at 7 PM!", tileOverridesJson: "{}", published: true, createdAt: ts, updatedAt: ts,
+  }));
+  await assertSucceeds(aliceDb.collection("cms_home_config").where("published", "==", true).get());
+});
+
 
 

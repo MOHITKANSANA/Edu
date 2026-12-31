@@ -186,9 +186,14 @@ data class CloudLiveMatch(
     val guestUid: String = "",
     val guestName: String = "",
     val examTag: String = "RPSC RAS",
+    val topic: String = "",
+    val questionCount: Long = 25L,
+    val questionsJson: String = "",
     val status: String = "waiting", // "waiting", "active", "finished"
     val hostScore: Long = 0L,
     val guestScore: Long = 0L,
+    val hostAnsweredCount: Long = 0L,
+    val guestAnsweredCount: Long = 0L,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null,
 )
@@ -322,6 +327,60 @@ data class CloudSeriesQuestion(
     val explanation: String = "",
     val imageUrl: String = "",
     val orderIndex: Long = 0L,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null,
+)
+
+@Keep
+@IgnoreExtraProperties
+data class CloudPublicGroupMessage(
+    @DocumentId val id: String = "",
+    val senderUid: String = "",
+    val senderName: String = "",
+    val senderPhotoUrl: String = "",
+    val senderColorIndex: Long = 0L,
+    val teacher: Boolean = false,
+    val message: String = "",
+    val imageUrl: String = "",
+    val goodDoubt: Boolean = false,
+    val timestampLabel: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+)
+
+@Keep
+@IgnoreExtraProperties
+data class CloudFlowchart(
+    @DocumentId val id: String = "",
+    val ownerUid: String = "",
+    val chartIdNum: Long = 0L,
+    val code: String = "",
+    val category: String = "Raj History",
+    val examTag: String = "RAS",
+    val title: String = "",
+    val rootNode: String = "",
+    val stepsJoined: String = "",
+    val shortNote: String = "",
+    val memoryTrick: String = "",
+    val paletteIndex: Long = 0L,
+    val deleted: Boolean = false,
+    val published: Boolean = true,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null,
+)
+
+@Keep
+@IgnoreExtraProperties
+data class CloudHomeConfig(
+    @DocumentId val id: String = "main",
+    val ownerUid: String = "",
+    val heroBadge: String = "SUPER RAS • RAJASTHAN DARSHAN",
+    val heroTitle: String = "SUPER RAS RAJASTHAN",
+    val heroSubtitle: String = "Keep going! Daily study builds your rank.",
+    val hubTitle: String = "Super Hub",
+    val hubSubtitle: String = "10 Power Tools",
+    val announcement: String = "",
+    val tileOverridesJson: String = "{}",
+    val published: Boolean = true,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null,
 )

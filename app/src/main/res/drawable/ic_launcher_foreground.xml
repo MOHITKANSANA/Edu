@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/ic_super_ras_colorful_1798693798295"
+        android:drawable="@drawable/ic_super_edu_modern_icon"
         android:gravity="center" />
 </layer-list>

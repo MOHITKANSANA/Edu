@@ -162,16 +162,14 @@ private fun AppNavigationRoot(themePrefs: ThemePreferences) {
         }
     }
 
-    val testLoginName by themePrefs.testLoginName.collectAsStateWithLifecycle(initialValue = "")
-
     when {
         !splashDone -> {
             SplashScreen(
-                isReturningUser = currentUser != null || testLoginName.isNotBlank(),
+                isReturningUser = currentUser != null,
                 onFinished = { splashDone = true }
             )
         }
-        currentUser == null && testLoginName.isBlank() -> {
+        currentUser == null -> {
             AuthSignUpScreen(
                 firebaseReady = firebaseReady,
                 onAuthSuccess = { signedInUser ->
@@ -179,24 +177,16 @@ private fun AppNavigationRoot(themePrefs: ThemePreferences) {
                     val bestName = signedInUser.displayName ?: signedInUser.email?.substringBefore("@")
                     val bestPhoto = resolveBestGooglePhotoUrl(signedInUser)
                     scope.launch {
-                        themePrefs.setTestLoginName("")
                         themePrefs.setCachedAuthProfile(bestName, bestPhoto)
-                    }
-                },
-                onTestLogin = { name ->
-                    scope.launch {
-                        themePrefs.setTestLoginName(name)
                     }
                 }
             )
         }
         else -> {
-            val user = currentUser
-            val sessionKey = user?.uid ?: "testing_${testLoginName.lowercase()}"
-            key(sessionKey) {
+            val user = currentUser!!
+            key(user.uid) {
                 AuthenticatedSuperEduHost(
                     user = user,
-                    testLoginName = testLoginName,
                     themePrefs = themePrefs,
                 )
             }
@@ -206,8 +196,7 @@ private fun AppNavigationRoot(themePrefs: ThemePreferences) {
 
 @Composable
 private fun AuthenticatedSuperEduHost(
-    user: FirebaseUser?,
-    testLoginName: String,
+    user: FirebaseUser,
     themePrefs: ThemePreferences,
 ) {
     val context = LocalContext.current
@@ -231,17 +220,13 @@ private fun AuthenticatedSuperEduHost(
         }
     }
 
-    val isTestingMode = user == null && testLoginName.isNotBlank()
-    val effectiveUid = user?.uid ?: "test_user_${testLoginName.lowercase().replace(Regex("[^a-z0-9]"), "_")}"
-    val initialPhoto = remember(effectiveUid) { if (user != null) resolveBestGooglePhotoUrl(user) else null }
-    val initialName = remember(effectiveUid, testLoginName) {
-        if (user != null) {
-            user.displayName?.takeIf { it.isNotBlank() }
-                ?: user.email?.substringBefore("@")
-                ?: "Student"
-        } else {
-            testLoginName.ifBlank { "Test Admin" }
-        }
+    val isTestingMode = false
+    val effectiveUid = user.uid
+    val initialPhoto = remember(effectiveUid) { resolveBestGooglePhotoUrl(user) }
+    val initialName = remember(effectiveUid) {
+        user.displayName?.takeIf { it.isNotBlank() }
+            ?: user.email?.substringBefore("@")
+            ?: "Student"
     }
 
     val vm: MainViewModel = viewModel(
@@ -260,7 +245,7 @@ private fun AuthenticatedSuperEduHost(
                     cloudRepo = FirestoreSyncRepository(firestore),
                     currentUserId = effectiveUid,
                     authDisplayName = initialName,
-                    authEmail = user?.email,
+                    authEmail = user.email,
                     initialPhotoUrl = initialPhoto,
                     isTestingMode = isTestingMode,
                     onNewBroadcast = { n ->
@@ -278,16 +263,14 @@ private fun AuthenticatedSuperEduHost(
 
     LaunchedEffect(effectiveUid) {
         vm.updateAuthProfile(initialName, initialPhoto)
-        if (user != null) {
-            runCatching {
-                user.reload().await()
-                val refreshed = Firebase.auth.currentUser
-                if (refreshed != null && refreshed.uid == user.uid) {
-                    vm.updateAuthProfile(
-                        displayName = refreshed.displayName ?: refreshed.email?.substringBefore("@"),
-                        photoUrl = resolveBestGooglePhotoUrl(refreshed)
-                    )
-                }
+        runCatching {
+            user.reload().await()
+            val refreshed = Firebase.auth.currentUser
+            if (refreshed != null && refreshed.uid == user.uid) {
+                vm.updateAuthProfile(
+                    displayName = refreshed.displayName ?: refreshed.email?.substringBefore("@"),
+                    photoUrl = resolveBestGooglePhotoUrl(refreshed)
+                )
             }
         }
     }
@@ -298,11 +281,8 @@ private fun AuthenticatedSuperEduHost(
         onSignOut = {
             scope.launch {
                 themePrefs.clearCachedAuthProfile()
-                themePrefs.setTestLoginName("")
             }
-            if (user != null) {
-                signOutGoogle(credentialManager = credentialManager, scope = scope)
-            }
+            signOutGoogle(credentialManager = credentialManager, scope = scope)
         }
     )
 }
@@ -387,6 +367,10 @@ private fun SuperEduApp(
     val confettiBurstId by vm.confettiBurstId.collectAsStateWithLifecycle()
     val statusToast by vm.statusToast.collectAsStateWithLifecycle()
     val backupJson by vm.backupJsonPreview.collectAsStateWithLifecycle()
+    val publicGroupMessages by vm.publicGroupMessages.collectAsStateWithLifecycle()
+    val cloudFlowcharts by vm.cloudFlowcharts.collectAsStateWithLifecycle()
+    val homeConfig by vm.homeConfig.collectAsStateWithLifecycle()
+    val battleSessionState by vm.battleSessionState.collectAsStateWithLifecycle()
 
     LaunchedEffect(statusToast) {
         if (statusToast != null) {
@@ -570,6 +554,11 @@ private fun SuperEduApp(
                     questions = seriesQuestionsList,
                     doubts = courseDoubts,
                     isAdmin = vm.isRuntimeAdmin,
+                    currentUid = currentUid,
+                    publicGroupMessages = publicGroupMessages,
+                    onSendPublicGroupMessage = vm::sendPublicGroupMessage,
+                    onTogglePublicGoodDoubt = vm::togglePublicGroupGoodDoubt,
+                    onDeletePublicGroupMessage = vm::deletePublicGroupMessage,
                     onBack = vm::closeCourseStudy,
                     onPlayLecture = vm::requestPlayLecture,
                     onOpenFullPdf = vm::openFullScreenPdf,
@@ -687,7 +676,7 @@ private fun SuperEduApp(
                                                 modifier = Modifier.testTag("drawer_mains_eval_btn")
                                             )
                                             NavigationDrawerItem(
-                                                label = { Text("AI Trick Maker (Gemini)") },
+                                                label = { Text("AI Trick Maker") },
                                                 icon = { Icon(Icons.Filled.Psychology, contentDescription = null, tint = Color(0xFFEC4899)) },
                                                 selected = selectedTab == MainTab.TOOLS && showSmartTools && toolDestination == ToolDestination.TRICK_MAKER,
                                                 onClick = {
@@ -822,6 +811,9 @@ private fun SuperEduApp(
                                                 rajVisualLoading = rajVisualLoading,
                                                 rajVisualError = rajVisualError,
                                                 currentAffairs = currentAffairs,
+                                                isAdmin = vm.isRuntimeAdmin,
+                                                homeConfig = homeConfig,
+                                                onSaveHomeConfig = vm::saveHomeConfig,
                                                 onOpenDrawer = { drawerScope.launch { drawerState.open() } },
                                                 onSwitchExam = vm::openExamChoice,
                                                 onCycleTheme = vm::cycleThemeMode,
@@ -853,6 +845,10 @@ private fun SuperEduApp(
                                                 enrolledBatchIds = enrolledBatchIds,
                                                 currentUid = currentUid,
                                                 isAdmin = vm.isRuntimeAdmin,
+                                                publicGroupMessages = publicGroupMessages,
+                                                onSendPublicGroupMessage = vm::sendPublicGroupMessage,
+                                                onTogglePublicGoodDoubt = vm::togglePublicGroupGoodDoubt,
+                                                onDeletePublicGroupMessage = vm::deletePublicGroupMessage,
                                                 onEnrollCourse = vm::enrollInCourse,
                                                 onOpenCourseStudy = vm::openCourseStudy,
                                                 onOpenAdminCms = { vm.setShowAdminPanel(true) },
@@ -864,6 +860,9 @@ private fun SuperEduApp(
                                                 if (!showSmartTools) {
                                                     FlowchartsStudioScreen(
                                                         isAdmin = vm.isRuntimeAdmin,
+                                                        cloudFlowcharts = cloudFlowcharts,
+                                                        onSaveFlowchart = vm::saveCloudFlowchart,
+                                                        onDeleteFlowchart = vm::deleteCloudFlowchart,
                                                         onSwitchToTools = { showSmartTools = true },
                                                         onOpenCopyChecker = { vm.setShowMainsEval(true) },
                                                         onOpenTrickMaker = {
@@ -886,8 +885,13 @@ private fun SuperEduApp(
                                                         aiTrickState = aiTrickState,
                                                         savedTricks = savedTricks,
                                                         activeExamTitle = activeExam.title,
-                                                        onCheckLiveOpponent = vm::checkLiveOpponent,
-                                                        onCancelWaitingMatch = vm::cancelWaitingMatch,
+                                                        battleSessionState = battleSessionState,
+                                                        currentUid = currentUid,
+                                                        onStartAiBattle = vm::startAiBattle,
+                                                        onObserveLiveMatch = vm::observeLiveMatch,
+                                                        onUpdateLiveMatchProgress = vm::updateLiveMatchProgress,
+                                                        onSwitchBattleToComputer = vm::switchActiveBattleToComputer,
+                                                        onResetBattleSession = vm::resetBattleSession,
                                                         onNavigate = vm::openTool,
                                                         onToggleVocabMastered = vm::toggleVocabMastered,
                                                         onToggleTrackItem = vm::toggleTrackItem,

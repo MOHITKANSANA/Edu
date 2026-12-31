@@ -13,7 +13,11 @@ import com.example.data.ai.SuperEduAiRepository
 import org.json.JSONArray
 import org.json.JSONObject
 import com.example.data.cloud.CloudChatMessage
+import com.example.data.cloud.CloudFlowchart
+import com.example.data.cloud.CloudHomeConfig
+import com.example.data.cloud.CloudLiveMatch
 import com.example.data.cloud.CloudMainsScorecard
+import com.example.data.cloud.CloudPublicGroupMessage
 import com.example.data.cloud.CloudUserProfile
 import com.example.data.cloud.FirestoreSyncRepository
 import com.example.data.local.*
@@ -107,6 +111,20 @@ sealed interface CloudUiState<out T> {
     data class Error(val message: String) : CloudUiState<Nothing>
 }
 
+sealed interface BattleSessionState {
+    data object Idle : BattleSessionState
+    data class Generating(val progressText: String) : BattleSessionState
+    data class Ready(
+        val matchId: String,
+        val isHost: Boolean,
+        val opponentName: String,
+        val isComputerMode: Boolean,
+        val questions: List<QuestionEntity>,
+        val topic: String
+    ) : BattleSessionState
+    data class Error(val message: String) : BattleSessionState
+}
+
 data class ExamOption(
     val id: String,
     val title: String,
@@ -143,7 +161,7 @@ class MainViewModel(
 ) : ViewModel() {
 
     val isRuntimeAdmin: Boolean =
-        isTestingMode || authEmail?.equals("mohitkansana82@gmail.com", ignoreCase = true) == true
+        !isTestingMode && authEmail?.equals("mohitkansana82@gmail.com", ignoreCase = true) == true
 
     private val aiRepository = SuperEduAiRepository()
     private var lastChatSentKey = ""
@@ -292,6 +310,18 @@ class MainViewModel(
 
     private val _cloudScorecards = MutableStateFlow<List<CloudMainsScorecard>>(emptyList())
     val cloudScorecards: StateFlow<List<CloudMainsScorecard>> = _cloudScorecards.asStateFlow()
+
+    private val _publicGroupMessages = MutableStateFlow<List<CloudPublicGroupMessage>>(emptyList())
+    val publicGroupMessages: StateFlow<List<CloudPublicGroupMessage>> = _publicGroupMessages.asStateFlow()
+
+    private val _cloudFlowcharts = MutableStateFlow<List<CloudFlowchart>>(emptyList())
+    val cloudFlowcharts: StateFlow<List<CloudFlowchart>> = _cloudFlowcharts.asStateFlow()
+
+    private val _homeConfig = MutableStateFlow<CloudHomeConfig?>(null)
+    val homeConfig: StateFlow<CloudHomeConfig?> = _homeConfig.asStateFlow()
+
+    private val _battleSessionState = MutableStateFlow<BattleSessionState>(BattleSessionState.Idle)
+    val battleSessionState: StateFlow<BattleSessionState> = _battleSessionState.asStateFlow()
 
     private var activeWaitingMatchId: String = ""
 
@@ -831,6 +861,24 @@ class MainViewModel(
                 }
         }
 
+        // Real-time sync of Admin-editable Flowcharts across all phones
+        viewModelScope.launch {
+            cloudRepo.observePublishedFlowcharts()
+                .collect { charts -> _cloudFlowcharts.value = charts }
+        }
+
+        // Real-time sync of Admin-editable Home configuration across all phones
+        viewModelScope.launch {
+            cloudRepo.observeHomeConfig()
+                .collect { cfg -> _homeConfig.value = cfg }
+        }
+
+        // Real-time sync of Public Student Group Messages (with images & ⭐ Good Doubts)
+        viewModelScope.launch {
+            cloudRepo.observePublicGroupMessages()
+                .collect { msgs -> _publicGroupMessages.value = msgs }
+        }
+
         // Auth-scoped listeners (require signed-in Google account)
         if (!isTestingMode) {
             // Real-time sync of Course Enrollments (Student sees own; Admin sees all!)
@@ -1350,23 +1398,289 @@ class MainViewModel(
         }
     }
 
-    suspend fun checkLiveOpponent(examTag: String): String? {
-        val found = cloudRepo.findWaitingOpponent(examTag).getOrNull()
-        if (found != null) {
-            return found.hostName.ifBlank { "Live Student" }
-        }
-        val created = cloudRepo.createWaitingMatch(studentDisplayName.value, examTag).getOrNull()
-        if (!created.isNullOrBlank()) {
-            activeWaitingMatchId = created
-        }
-        return null
-    }
-
     fun cancelWaitingMatch() {
         val id = activeWaitingMatchId
         activeWaitingMatchId = ""
         if (id.isNotBlank()) {
             viewModelScope.launch { cloudRepo.deleteLiveMatch(id) }
+        }
+    }
+
+    // --- 25–50 Question AI 1v1 Battle Arena (2-Player Sync or Real-Time 30s Computer) ---
+    fun startAiBattle(
+        topic: String,
+        examTag: String,
+        questionCount: Int,
+        difficulty: String,
+        vsComputerOnly: Boolean
+    ) {
+        val cleanTopic = topic.trim().ifBlank { "Rajasthan GK & RPSC RAS" }
+        val safeCount = questionCount.coerceIn(25, 50)
+        viewModelScope.launch {
+            _battleSessionState.value = BattleSessionState.Generating("AI preparing $safeCount battle questions...")
+            try {
+                val generated = aiRepository.generateBattleQuestions(
+                    topic = cleanTopic,
+                    examTag = examTag,
+                    count = safeCount,
+                    difficulty = difficulty
+                ) { done, total ->
+                    _battleSessionState.value = BattleSessionState.Generating("AI generating $done / $total questions...")
+                }
+
+                if (vsComputerOnly) {
+                    _battleSessionState.value = BattleSessionState.Ready(
+                        matchId = "",
+                        isHost = true,
+                        opponentName = "SuperEdu AI Bot",
+                        isComputerMode = true,
+                        questions = generated,
+                        topic = cleanTopic
+                    )
+                    return@launch
+                }
+
+                _battleSessionState.value = BattleSessionState.Generating("Checking online players for $examTag...")
+                val myName = studentDisplayName.value.ifBlank { "Student" }
+                val joined = cloudRepo.findAndJoinWaitingMatch(examTag, myName).getOrNull()
+                if (joined != null && joined.questionsJson.isNotBlank()) {
+                    val hostQuestions = decodeBattleQuestionsJson(joined.questionsJson, examTag, joined.topic)
+                    if (hostQuestions.size >= 10) {
+                        _battleSessionState.value = BattleSessionState.Ready(
+                            matchId = joined.id,
+                            isHost = false,
+                            opponentName = joined.hostName.ifBlank { "Live Challenger" },
+                            isComputerMode = false,
+                            questions = hostQuestions,
+                            topic = joined.topic.ifBlank { cleanTopic }
+                        )
+                        return@launch
+                    }
+                }
+
+                val encoded = encodeBattleQuestionsJson(generated)
+                val createdId = cloudRepo.createWaitingMatch(
+                    hostName = myName,
+                    examTag = examTag,
+                    topic = cleanTopic,
+                    questionCount = generated.size,
+                    questionsJson = encoded
+                ).getOrNull().orEmpty()
+                activeWaitingMatchId = createdId
+
+                _battleSessionState.value = BattleSessionState.Ready(
+                    matchId = createdId,
+                    isHost = true,
+                    opponentName = if (createdId.isBlank()) "SuperEdu AI Bot" else "Waiting...",
+                    isComputerMode = createdId.isBlank(),
+                    questions = generated,
+                    topic = cleanTopic
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("MainViewModel", "Battle AI setup failed", e)
+                _battleSessionState.value = BattleSessionState.Error(e.localizedMessage ?: "AI could not prepare questions. Retry.")
+            }
+        }
+    }
+
+    fun switchActiveBattleToComputer() {
+        val current = _battleSessionState.value as? BattleSessionState.Ready ?: return
+        val id = current.matchId
+        if (id.isNotBlank()) {
+            activeWaitingMatchId = ""
+            viewModelScope.launch { cloudRepo.deleteLiveMatch(id) }
+        }
+        _battleSessionState.value = current.copy(
+            matchId = "",
+            isHost = true,
+            opponentName = "SuperEdu AI Bot",
+            isComputerMode = true
+        )
+    }
+
+    fun observeLiveMatch(matchId: String): Flow<CloudLiveMatch?> =
+        if (matchId.isBlank()) flowOf(null) else cloudRepo.observeLiveMatch(matchId)
+
+    fun updateLiveMatchProgress(
+        matchId: String,
+        isHost: Boolean,
+        score: Int,
+        answeredCount: Int,
+        markFinished: Boolean = false
+    ) {
+        if (matchId.isBlank()) return
+        viewModelScope.launch {
+            cloudRepo.updateLiveMatchProgress(matchId, isHost, score, answeredCount, markFinished)
+        }
+    }
+
+    fun resetBattleSession() {
+        cancelWaitingMatch()
+        _battleSessionState.value = BattleSessionState.Idle
+    }
+
+    private fun encodeBattleQuestionsJson(list: List<QuestionEntity>): String {
+        val arr = JSONArray()
+        list.forEach { q ->
+            arr.put(JSONObject().apply {
+                put("q", q.questionText.take(300))
+                put("a", q.optionA.take(150))
+                put("b", q.optionB.take(150))
+                put("c", q.optionC.take(150))
+                put("d", q.optionD.take(150))
+                put("i", q.correctIndex.coerceIn(0, 3))
+                put("e", q.explanation.take(220))
+            })
+        }
+        return arr.toString()
+    }
+
+    private fun decodeBattleQuestionsJson(raw: String, examTag: String, topic: String): List<QuestionEntity> =
+        runCatching {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val qt = o.optString("q", "").trim()
+                    if (qt.isBlank()) continue
+                    add(
+                        QuestionEntity(
+                            subjectTag = topic.take(20),
+                            examTag = examTag,
+                            category = "AI_BATTLE",
+                            questionText = qt,
+                            optionA = o.optString("a", "A"),
+                            optionB = o.optString("b", "B"),
+                            optionC = o.optString("c", "C"),
+                            optionD = o.optString("d", "D"),
+                            correctIndex = o.optInt("i", 0).coerceIn(0, 3),
+                            explanation = o.optString("e", "")
+                        )
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+
+    // --- Public Student Group Chat inside Courses (All Phones Real-Time + Images + ⭐ Good Doubts) ---
+    fun sendPublicGroupMessage(message: String, imageUrl: String = "", sendAsTeacher: Boolean = false) {
+        val clean = message.trim()
+        val cleanImg = imageUrl.trim()
+        if (clean.isEmpty() && cleanImg.isEmpty()) return
+        val senderName = if (sendAsTeacher && isRuntimeAdmin) "Teacher / Admin" else studentDisplayName.value.ifBlank { "Student" }
+        val timeLabel = java.text.SimpleDateFormat("hh:mm a", java.util.Locale.getDefault()).format(java.util.Date())
+        val colorIdx = kotlin.math.abs(currentUserId.hashCode()) % 12
+        viewModelScope.launch {
+            cloudRepo.sendPublicGroupMessage(
+                senderName = senderName,
+                senderPhotoUrl = userPhotoUrl.value.orEmpty(),
+                senderColorIndex = colorIdx,
+                isTeacher = sendAsTeacher && isRuntimeAdmin,
+                message = clean,
+                imageUrl = cleanImg,
+                timestampLabel = timeLabel
+            ).onFailure { err ->
+                showToast("Message send failed: ${err.localizedMessage?.take(50) ?: "Check network"}")
+            }
+        }
+    }
+
+    fun togglePublicGroupGoodDoubt(msg: CloudPublicGroupMessage) {
+        if (msg.id.isBlank()) return
+        viewModelScope.launch {
+            cloudRepo.togglePublicGroupGoodDoubt(msg.id, !msg.goodDoubt).onSuccess {
+                if (!msg.goodDoubt) {
+                    showToast("⭐ Highlighted as Good Doubt for everyone!")
+                }
+            }
+        }
+    }
+
+    fun deletePublicGroupMessage(msg: CloudPublicGroupMessage) {
+        if (msg.id.isBlank()) return
+        viewModelScope.launch {
+            cloudRepo.deletePublicGroupMessage(msg.id).onSuccess {
+                showToast("Message removed")
+            }
+        }
+    }
+
+    // --- Admin Editable Flowcharts & Home Screen (Synced via Firestore) ---
+    fun saveCloudFlowchart(item: FlowchartItem) {
+        if (!isRuntimeAdmin) {
+            showToast("Admin Google login required to save flowcharts")
+            return
+        }
+        viewModelScope.launch {
+            cloudRepo.saveCmsFlowchart(
+                chartIdNum = item.id,
+                code = item.code,
+                category = item.category,
+                examTag = item.examTag,
+                title = item.title,
+                rootNode = item.rootNode,
+                stepsJoined = item.steps.joinToString("\n"),
+                shortNote = item.shortNote,
+                memoryTrick = item.memoryTrick,
+                paletteIndex = item.paletteIndex,
+                deleted = false
+            ).onSuccess {
+                showToast("✓ Flowchart ${item.code} synced to ALL phones!")
+            }.onFailure { err ->
+                showToast("Flowchart sync failed: ${err.localizedMessage?.take(45) ?: "Retry"}")
+            }
+        }
+    }
+
+    fun deleteCloudFlowchart(item: FlowchartItem) {
+        if (!isRuntimeAdmin) return
+        viewModelScope.launch {
+            cloudRepo.saveCmsFlowchart(
+                chartIdNum = item.id,
+                code = item.code,
+                category = item.category,
+                examTag = item.examTag,
+                title = item.title,
+                rootNode = item.rootNode,
+                stepsJoined = item.steps.joinToString("\n"),
+                shortNote = item.shortNote,
+                memoryTrick = item.memoryTrick,
+                paletteIndex = item.paletteIndex,
+                deleted = true
+            ).onSuccess {
+                showToast("Flowchart ${item.code} removed on all devices")
+            }
+        }
+    }
+
+    fun saveHomeConfig(
+        heroBadge: String,
+        heroTitle: String,
+        heroSubtitle: String,
+        hubTitle: String,
+        hubSubtitle: String,
+        announcement: String,
+        tileOverridesJson: String
+    ) {
+        if (!isRuntimeAdmin) {
+            showToast("Admin Google login required")
+            return
+        }
+        viewModelScope.launch {
+            cloudRepo.saveHomeConfig(
+                heroBadge = heroBadge,
+                heroTitle = heroTitle,
+                heroSubtitle = heroSubtitle,
+                hubTitle = hubTitle,
+                hubSubtitle = hubSubtitle,
+                announcement = announcement,
+                tileOverridesJson = tileOverridesJson
+            ).onSuccess {
+                showToast("✓ Home Screen updated across ALL phones!")
+            }.onFailure { err ->
+                showToast("Home save failed: ${err.localizedMessage?.take(45) ?: "Retry"}")
+            }
         }
     }
 

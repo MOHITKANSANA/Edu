@@ -33,8 +33,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.text.style.TextOverflow
 import com.example.data.ai.AiTrickCard
+import com.example.data.cloud.CloudLiveMatch
 import com.example.data.local.BatchEntity
 import com.example.data.local.CustomTrackItemEntity
 import com.example.data.local.LectureEntity
@@ -47,9 +49,12 @@ import com.example.ui.components.bounceClick
 import com.example.ui.theme.*
 import com.example.viewmodel.AiQuizUiState
 import com.example.viewmodel.AiTrickUiState
+import com.example.viewmodel.BattleSessionState
 import com.example.viewmodel.SavedTrickItem
 import com.example.viewmodel.ToolDestination
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import java.util.Locale
 import kotlin.math.sqrt
 import kotlin.random.Random
@@ -68,8 +73,13 @@ fun ToolsHubScreen(
     aiTrickState: AiTrickUiState = AiTrickUiState.Idle,
     savedTricks: List<SavedTrickItem> = emptyList(),
     activeExamTitle: String = "RPSC RAS",
-    onCheckLiveOpponent: suspend (String) -> String? = { null },
-    onCancelWaitingMatch: () -> Unit = {},
+    battleSessionState: BattleSessionState = BattleSessionState.Idle,
+    currentUid: String = "",
+    onStartAiBattle: (topic: String, examTag: String, count: Int, difficulty: String, vsComputerOnly: Boolean) -> Unit = { _, _, _, _, _ -> },
+    onObserveLiveMatch: (String) -> Flow<CloudLiveMatch?> = { flowOf(null) },
+    onUpdateLiveMatchProgress: (matchId: String, isHost: Boolean, score: Int, answeredCount: Int, markFinished: Boolean) -> Unit = { _, _, _, _, _ -> },
+    onSwitchBattleToComputer: () -> Unit = {},
+    onResetBattleSession: () -> Unit = {},
     onNavigate: (ToolDestination) -> Unit,
     onToggleVocabMastered: (VocabCardEntity) -> Unit,
     onToggleTrackItem: (CustomTrackItemEntity) -> Unit,
@@ -92,6 +102,7 @@ fun ToolsHubScreen(
     if (destination != ToolDestination.HUB) {
         BackHandler {
             battleOverrideQs = null
+            onResetBattleSession()
             onNavigate(ToolDestination.HUB)
         }
     } else if (onBackToCharts != null) {
@@ -114,16 +125,21 @@ fun ToolsHubScreen(
             onToggleMastered = onToggleVocabMastered
         )
         ToolDestination.CHALLENGER -> ChallengerDrillScreen(
-            questions = battleOverrideQs ?: questions,
+            battleSessionState = battleSessionState,
             activeExamTitle = activeExamTitle,
-            autoStartComputer = battleOverrideQs != null,
-            onCheckLiveOpponent = onCheckLiveOpponent,
-            onCancelWaitingMatch = onCancelWaitingMatch,
+            currentUid = currentUid,
+            overrideQuestions = battleOverrideQs,
+            onStartAiBattle = onStartAiBattle,
+            onObserveLiveMatch = onObserveLiveMatch,
+            onUpdateLiveMatchProgress = onUpdateLiveMatchProgress,
+            onSwitchBattleToComputer = onSwitchBattleToComputer,
+            onResetBattleSession = onResetBattleSession,
             onBack = {
                 battleOverrideQs = null
+                onResetBattleSession()
                 onNavigate(ToolDestination.HUB)
             },
-            onWin = { onRewardXp(70, 8); onTriggerConfetti() }
+            onWin = { onRewardXp(120, 15); onTriggerConfetti() }
         )
         ToolDestination.COURSE_BUILDER -> CustomCourseBuilderScreen(
             batches = batches,
@@ -165,9 +181,9 @@ private fun ToolsMenuGrid(
 ) {
     val ext = LocalSuperEduColors.current
     val cards = listOf(
-        Triple(ToolDestination.TRICK_MAKER, "AI Trick Maker (Gemini)" to "Funny Hindi Tricks • Acronyms • Voice Speak • Vault", listOf(Color(0xFF9333EA), Color(0xFFEC4899), Color(0xFFF59E0B)) to Icons.Filled.Psychology),
+        Triple(ToolDestination.TRICK_MAKER, "AI Trick Maker" to "Funny Hindi Tricks • Acronyms • Voice Speak • Vault", listOf(Color(0xFF9333EA), Color(0xFFEC4899), Color(0xFFF59E0B)) to Icons.Filled.Psychology),
         Triple(ToolDestination.COURSE_BUILDER, "Personal Course Builder" to "Pick Live Batches, Videos & PDFs • Saved Forever", listOf(Color(0xFF0D9488), Color(0xFF06B6D4), Color(0xFF2563EB)) to Icons.Filled.VideoLibrary),
-        Triple(ToolDestination.AI_TEST_GEN, "AI Test Generator" to "Powered by Gemini • Instant Quiz / OMR / 1v1", listOf(Color(0xFF6D28D9), Color(0xFFDB2777)) to Icons.Filled.AutoAwesome),
+        Triple(ToolDestination.AI_TEST_GEN, "AI Test Generator" to "Smart AI • Instant Quiz / OMR / 1v1", listOf(Color(0xFF6D28D9), Color(0xFFDB2777)) to Icons.Filled.AutoAwesome),
         Triple(ToolDestination.SPEED_MATHS, "Speed Maths Workout" to "Configure +, −, ×, x², x³, √ • Live Combo Timer", listOf(Color(0xFFEA580C), Color(0xFFFACC15)) to Icons.Filled.Bolt),
         Triple(ToolDestination.VOCAB, "PYQ Vocab Booster" to "3D Flashcards • Hindi Meaning • Audio Speak", listOf(Color(0xFF0284C7), Color(0xFF22D3EE)) to Icons.Filled.RecordVoiceOver),
         Triple(ToolDestination.CHALLENGER, "Challenger Drill (1v1)" to "Radar Matchmaking • Live Split Scoreboard", listOf(Color(0xFFBE123C), Color(0xFF7C3AED)) to Icons.Filled.SportsEsports)
@@ -241,7 +257,7 @@ private fun ToolsMenuGrid(
                                 Text("NEW", fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF450A0A), modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp))
                             }
                         }
-                        Text("RAS Mains Copy Upload → Gemini Red-Pen Marks + Scorecard", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.92f))
+                        Text("RAS Mains Copy Upload → Smart AI Red-Pen Marks + Scorecard", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.92f))
                     }
                     Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = Color.White)
                 }
@@ -612,81 +628,112 @@ private fun VocabBoosterScreen(
     }
 }
 
-// 3. CHALLENGER DRILL (1v1 LIVE CHECK OR PLAY VS COMPUTER AI)
+// 3. CHALLENGER DRILL (25–50 AI QUESTIONS • 2-PLAYER REAL-TIME SYNC OR 30s COMPUTER)
 @Composable
 private fun ChallengerDrillScreen(
-    questions: List<QuestionEntity>,
+    battleSessionState: BattleSessionState,
     activeExamTitle: String,
-    autoStartComputer: Boolean = false,
-    onCheckLiveOpponent: suspend (String) -> String?,
-    onCancelWaitingMatch: () -> Unit,
+    currentUid: String,
+    overrideQuestions: List<QuestionEntity>?,
+    onStartAiBattle: (topic: String, examTag: String, count: Int, difficulty: String, vsComputerOnly: Boolean) -> Unit,
+    onObserveLiveMatch: (String) -> Flow<CloudLiveMatch?>,
+    onUpdateLiveMatchProgress: (matchId: String, isHost: Boolean, score: Int, answeredCount: Int, markFinished: Boolean) -> Unit,
+    onSwitchBattleToComputer: () -> Unit,
+    onResetBattleSession: () -> Unit,
     onBack: () -> Unit,
     onWin: () -> Unit
 ) {
-    var phase by remember { mutableStateOf(if (autoStartComputer) "battle" else "lobby") } // lobby, radar, no_opponent, battle, result
-    var isComputerMode by remember { mutableStateOf(autoStartComputer) }
-    var opponentName by remember { mutableStateOf(if (autoStartComputer) "SuperEdu AI Bot" else "Opponent") }
-    var qIndex by remember { mutableIntStateOf(0) }
-    var myScore by remember { mutableIntStateOf(0) }
-    var oppScore by remember { mutableIntStateOf(0) }
-    var oppStatus by remember { mutableStateOf("Thinking...") }
-    var oppAnsweredThisQ by remember { mutableStateOf(false) }
-    var userLockedThisQ by remember { mutableStateOf(false) }
-    var lastUserChoice by remember { mutableIntStateOf(-1) }
-    val battleQs = remember(questions) { questions.shuffled().take(8).ifEmpty { emptyList() } }
+    val ext = LocalSuperEduColors.current
+    var topicInput by remember { mutableStateOf("Rajasthan GK & $activeExamTitle") }
+    var difficulty by remember { mutableStateOf("Moderate") }
+    var questionCount by remember { mutableIntStateOf(25) }
 
     val radar = rememberInfiniteTransition(label = "radar")
     val radiusFrac by radar.animateFloat(0.1f, 1f, infiniteRepeatable(tween(1400), RepeatMode.Restart), label = "rad")
-    val ext = LocalSuperEduColors.current
 
     DisposableEffect(Unit) {
-        onDispose { onCancelWaitingMatch() }
+        onDispose { onResetBattleSession() }
     }
 
-    LaunchedEffect(phase) {
-        if (phase == "radar") {
-            val found = onCheckLiveOpponent(activeExamTitle)
-            delay(1500)
-            if (found != null) {
-                isComputerMode = false
-                opponentName = found
-                myScore = 0; oppScore = 0; qIndex = 0
-                phase = "battle"
-            } else {
-                phase = "no_opponent"
-            }
+    val effectiveReady: BattleSessionState.Ready? = remember(battleSessionState, overrideQuestions) {
+        when {
+            overrideQuestions != null && overrideQuestions.isNotEmpty() -> BattleSessionState.Ready(
+                matchId = "",
+                isHost = true,
+                opponentName = "SuperEdu AI Bot",
+                isComputerMode = true,
+                questions = overrideQuestions,
+                topic = activeExamTitle
+            )
+            battleSessionState is BattleSessionState.Ready -> battleSessionState
+            else -> null
         }
     }
 
-    // Dynamic real-time Computer / opponent turn animation per question
-    LaunchedEffect(phase, qIndex) {
-        if (phase == "battle" && battleQs.isNotEmpty()) {
-            oppAnsweredThisQ = false
-            userLockedThisQ = false
-            lastUserChoice = -1
-            oppStatus = if (isComputerMode) "Analyzing question..." else "Reading..."
-            val thinkMs = Random.nextLong(1700L, 3800L)
-            delay(thinkMs)
-            val q = battleQs.getOrNull(qIndex)
-            if (q != null && !oppAnsweredThisQ && phase == "battle") {
-                oppAnsweredThisQ = true
-                val botCorrect = Random.nextFloat() < (if (isComputerMode) 0.68f else 0.6f)
-                if (botCorrect) {
-                    oppScore += 20
-                    oppStatus = "Locked (+20)"
-                } else {
-                    oppStatus = "Locked (0)"
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .padding(horizontal = 16.dp)
+    ) {
+        ToolTopBar("⚔️ 1v1 AI Battle Arena", onBack)
+
+        when {
+            effectiveReady == null && battleSessionState is BattleSessionState.Generating -> {
+                Spacer(modifier = Modifier.height(24.dp))
+                GlassCard(
+                    cornerRadius = 26.dp,
+                    borderColor = ElectricCyan.copy(alpha = 0.7f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            color = SaffronGold,
+                            strokeWidth = 4.dp,
+                            modifier = Modifier.size(54.dp)
+                        )
+                        Text(
+                            "🤖 AI Generating Battle Questions...",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.ExtraBold,
+                            textAlign = TextAlign.Center
+                        )
+                        Text(
+                            battleSessionState.progressText,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = ElectricCyan,
+                            fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.Center
+                        )
+                        Text(
+                            "Min 25 – Max 50 exam-grade questions AI bana raha hai, uske baad battle start hogi!",
+                            fontFamily = DevanagariFontFamily,
+                            fontSize = 12.sp,
+                            color = ext.subtleText,
+                            textAlign = TextAlign.Center
+                        )
+                        OutlinedButton(
+                            onClick = onResetBattleSession,
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) {
+                            Text("Cancel")
+                        }
+                    }
                 }
             }
-        }
-    }
 
-    Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(horizontal = 16.dp)) {
-        ToolTopBar("⚔️ 1v1 Battle Arena", onBack)
-        when (phase) {
-            "lobby" -> {
-                Spacer(modifier = Modifier.height(12.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            effectiveReady == null -> {
+                // LOBBY: Topic + Difficulty + 25–50 Questions + Find Live Player / Instant Computer
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
                     Surface(
                         shape = RoundedCornerShape(24.dp),
                         color = Color.Transparent,
@@ -696,19 +743,95 @@ private fun ChallengerDrillScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .background(Brush.linearGradient(listOf(RoyalBlue, CyberViolet, MagentaPulse)))
-                                .padding(22.dp),
+                                .padding(20.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Text("Head-to-Head Quiz Battle", style = MaterialTheme.typography.headlineSmall, color = Color.White, fontWeight = FontWeight.ExtraBold)
-                            Text("Choose your battle mode • ${battleQs.size} Exam Questions", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.9f))
+                            Text(
+                                "⚔️ Real-Time 1v1 Battle Arena",
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = Color.White,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Text(
+                                "25–50 AI Questions • 30s Real-Time Timer • 2 Players or Computer Bot",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color.White.copy(alpha = 0.92f)
+                            )
                         }
                     }
 
-                    // Mode 1: Real Live Player Check (Firestore matchmaking)
+                    if (battleSessionState is BattleSessionState.Error) {
+                        AiErrorBannerCard(message = battleSessionState.message)
+                    }
+
+                    GlassCard(cornerRadius = 22.dp, modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = topicInput,
+                                onValueChange = { topicInput = it },
+                                label = { Text("Battle Topic / Subject") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth().testTag("battle_topic_input")
+                            )
+
+                            Text("Difficulty", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf("Moderate", "Hard (RAS Mains)").forEach { diff ->
+                                    FilterChip(
+                                        selected = difficulty == diff,
+                                        onClick = { difficulty = diff },
+                                        label = { Text(diff, fontSize = 12.sp) }
+                                    )
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Questions (Min 25 – Max 50)", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                Surface(shape = RoundedCornerShape(50), color = SaffronGold) {
+                                    Text(
+                                        "$questionCount Qs",
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = Color(0xFF1F1200),
+                                        fontSize = 12.sp,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+
+                            Slider(
+                                value = questionCount.toFloat(),
+                                onValueChange = { questionCount = it.toInt().coerceIn(25, 50) },
+                                valueRange = 25f..50f,
+                                steps = 24,
+                                modifier = Modifier.fillMaxWidth().testTag("battle_count_slider")
+                            )
+
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf(25, 30, 40, 50).forEach { preset ->
+                                    FilterChip(
+                                        selected = questionCount == preset,
+                                        onClick = { questionCount = preset },
+                                        label = { Text("$preset Qs", fontWeight = FontWeight.Bold) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Mode 1: AI Generate -> Live 2-Player Matchmaking (with Computer Fallback)
                     GlassCard(
                         cornerRadius = 22.dp,
-                        borderColor = ElectricCyan.copy(alpha = 0.6f),
-                        onClick = { phase = "radar" },
+                        borderColor = ElectricCyan.copy(alpha = 0.7f),
+                        onClick = {
+                            onStartAiBattle(topicInput, activeExamTitle, questionCount.coerceIn(25, 50), difficulty, false)
+                        },
                         modifier = Modifier.fillMaxWidth().testTag("battle_live_player_btn")
                     ) {
                         Row(
@@ -720,25 +843,22 @@ private fun ChallengerDrillScreen(
                                 modifier = Modifier.size(50.dp).clip(RoundedCornerShape(14.dp)).background(ElectricCyan.copy(alpha = 0.2f)),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(Icons.Filled.Groups, contentDescription = null, tint = ElectricCyan, modifier = Modifier.size(28.dp))
+                                Icon(Icons.Filled.Groups, contentDescription = "Live Player Battle", tint = ElectricCyan, modifier = Modifier.size(28.dp))
                             }
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text("Live Player Battle", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                Text("Checks if another real student is online right now", style = MaterialTheme.typography.bodySmall, color = ext.subtleText)
+                                Text("Live 2-Player Battle ($questionCount Qs)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text("Pehle AI $questionCount Qs banayega • 2 players online honge to live sync, varna Computer!", fontFamily = DevanagariFontFamily, fontSize = 11.5.sp, color = ext.subtleText)
                             }
                             Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = ElectricCyan)
                         }
                     }
 
-                    // Mode 2: Play vs Computer (AI)
+                    // Mode 2: AI Generate -> Instant Battle vs Computer (30s Real-Time)
                     GlassCard(
                         cornerRadius = 22.dp,
-                        borderColor = SaffronGold.copy(alpha = 0.7f),
+                        borderColor = SaffronGold.copy(alpha = 0.75f),
                         onClick = {
-                            isComputerMode = true
-                            opponentName = "SuperEdu AI Bot"
-                            myScore = 0; oppScore = 0; qIndex = 0
-                            phase = "battle"
+                            onStartAiBattle(topicInput, activeExamTitle, questionCount.coerceIn(25, 50), difficulty, true)
                         },
                         modifier = Modifier.fillMaxWidth().testTag("battle_computer_btn")
                     ) {
@@ -751,206 +871,371 @@ private fun ChallengerDrillScreen(
                                 modifier = Modifier.size(50.dp).clip(RoundedCornerShape(14.dp)).background(SaffronGold.copy(alpha = 0.22f)),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(Icons.Filled.SmartToy, contentDescription = null, tint = SaffronGold, modifier = Modifier.size(28.dp))
+                                Icon(Icons.Filled.SmartToy, contentDescription = "Battle vs Computer", tint = SaffronGold, modifier = Modifier.size(28.dp))
                             }
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text("Play vs Computer (AI)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                Text("Instant live scoreboard • Computer competes on its side", style = MaterialTheme.typography.bodySmall, color = ext.subtleText)
+                                Text("Instant Battle vs Computer ($questionCount Qs)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text("Har question par 30-second live countdown • Computer udhar se live answer dega!", fontFamily = DevanagariFontFamily, fontSize = 11.5.sp, color = ext.subtleText)
                             }
                             Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = SaffronGold)
                         }
                     }
-                }
-            }
 
-            "radar" -> {
-                Box(modifier = Modifier.fillMaxWidth().height(340.dp), contentAlignment = Alignment.Center) {
-                    Canvas(modifier = Modifier.size(220.dp)) {
-                        val maxR = size.minDimension / 2f
-                        drawCircle(ElectricCyan.copy(alpha = 0.25f), maxR * 0.4f, style = Stroke(2.dp.toPx()))
-                        drawCircle(ElectricCyan.copy(alpha = 0.25f), maxR * 0.7f, style = Stroke(2.dp.toPx()))
-                        drawCircle(ElectricCyan.copy(alpha = 0.25f), maxR, style = Stroke(2.dp.toPx()))
-                        drawCircle(SaffronGold.copy(alpha = 1f - radiusFrac), maxR * radiusFrac, style = Stroke(4.dp.toPx()))
-                        drawCircle(EmeraldNeon, 10.dp.toPx(), Offset(center.x, center.y))
-                    }
-                    Column(modifier = Modifier.align(Alignment.BottomCenter), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("Scanning live players online...", style = MaterialTheme.typography.titleMedium, color = ElectricCyan, fontWeight = FontWeight.Bold)
-                        Text("Checking $activeExamTitle room", style = MaterialTheme.typography.bodySmall, color = ext.subtleText)
-                    }
-                }
-                Spacer(modifier = Modifier.height(12.dp))
-                OutlinedButton(
-                    onClick = { onCancelWaitingMatch(); phase = "lobby" },
-                    modifier = Modifier.align(Alignment.CenterHorizontally)
-                ) { Text("Cancel") }
-            }
-
-            "no_opponent" -> {
-                Spacer(modifier = Modifier.height(24.dp))
-                GlassCard(cornerRadius = 24.dp, borderColor = SaffronGold.copy(alpha = 0.7f), modifier = Modifier.fillMaxWidth()) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(22.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier.size(64.dp).clip(CircleShape).background(SaffronGold.copy(alpha = 0.2f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Filled.PersonOff, contentDescription = null, tint = SaffronGold, modifier = Modifier.size(34.dp))
-                        }
-                        Text(
-                            "No other live player is online right now",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            textAlign = TextAlign.Center
-                        )
-                        Text(
-                            "Abhi koi dusra live player online nahi hai! Aap instant Computer (AI) ke saath 1v1 battle khel sakte hain.",
-                            fontFamily = DevanagariFontFamily,
-                            fontSize = 13.sp,
-                            color = ext.subtleText,
-                            textAlign = TextAlign.Center
-                        )
-                        Button(
-                            onClick = {
-                                onCancelWaitingMatch()
-                                isComputerMode = true
-                                opponentName = "SuperEdu AI Bot"
-                                myScore = 0; oppScore = 0; qIndex = 0
-                                phase = "battle"
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = SaffronGold, contentColor = Color(0xFF1F1200)),
-                            shape = RoundedCornerShape(18.dp),
-                            modifier = Modifier.fillMaxWidth().height(52.dp).testTag("fallback_play_computer_btn")
-                        ) {
-                            Icon(Icons.Filled.SmartToy, contentDescription = null)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Start vs Computer (AI)", fontWeight = FontWeight.ExtraBold)
-                        }
-                        TextButton(onClick = { phase = "radar" }) {
-                            Text("Retry Live Search", color = ElectricCyan)
-                        }
-                    }
-                }
-            }
-
-            "battle" -> {
-                val q = battleQs.getOrNull(qIndex)
-                if (q == null) {
-                    phase = "result"
-                    return
-                }
-                // Live Split Scoreboard showing Student side vs Computer/Opponent side
-                GlassCard(cornerRadius = 20.dp, modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column {
-                                Text("YOU", style = MaterialTheme.typography.labelSmall, color = EmeraldNeon, fontWeight = FontWeight.Bold)
-                                Text("$myScore pts", style = MaterialTheme.typography.titleLarge, color = EmeraldNeon, fontWeight = FontWeight.ExtraBold)
-                            }
-                            Surface(shape = RoundedCornerShape(50), color = ext.glassBorder) {
-                                Text("Q ${qIndex + 1}/${battleQs.size}", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp))
-                            }
-                            Column(horizontalAlignment = Alignment.End) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    if (isComputerMode) Icon(Icons.Filled.SmartToy, contentDescription = null, tint = RoseAlert, modifier = Modifier.size(14.dp))
-                                    Text(opponentName, style = MaterialTheme.typography.labelSmall, color = RoseAlert, fontWeight = FontWeight.Bold)
-                                }
-                                Text("$oppScore pts", style = MaterialTheme.typography.titleLarge, color = RoseAlert, fontWeight = FontWeight.ExtraBold)
-                                Text(oppStatus, style = MaterialTheme.typography.labelSmall, color = if (oppAnsweredThisQ) WarmGold else ElectricCyan)
-                            }
-                        }
-                        val total = (myScore + oppScore).coerceAtLeast(1)
-                        Row(modifier = Modifier.fillMaxWidth().height(10.dp).clip(CircleShape).background(Color(0xFF334155))) {
-                            Box(modifier = Modifier.fillMaxHeight().weight(myScore.toFloat().coerceAtLeast(0.5f) / total).background(EmeraldNeon))
-                            Box(modifier = Modifier.fillMaxHeight().weight(oppScore.toFloat().coerceAtLeast(0.5f) / total).background(RoseAlert))
-                        }
-                    }
-                }
-                Spacer(modifier = Modifier.height(14.dp))
-                GlassCard(cornerRadius = 22.dp, modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(q.questionText, fontFamily = DevanagariFontFamily, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                        listOf(q.optionA, q.optionB, q.optionC, q.optionD).forEachIndexed { idx, opt ->
-                            val isSelected = lastUserChoice == idx
-                            val isCorrect = idx == q.correctIndex
-                            val btnBg = when {
-                                userLockedThisQ && isCorrect -> EmeraldNeon.copy(alpha = 0.25f)
-                                userLockedThisQ && isSelected && !isCorrect -> RoseAlert.copy(alpha = 0.25f)
-                                else -> Color.Transparent
-                            }
-                            val btnBorder = when {
-                                userLockedThisQ && isCorrect -> EmeraldNeon
-                                userLockedThisQ && isSelected && !isCorrect -> RoseAlert
-                                else -> ext.glassBorder
-                            }
-                            OutlinedButton(
-                                onClick = {
-                                    if (!userLockedThisQ) {
-                                        userLockedThisQ = true
-                                        lastUserChoice = idx
-                                        if (idx == q.correctIndex) myScore += 20
-                                        if (!oppAnsweredThisQ) {
-                                            oppAnsweredThisQ = true
-                                            val botCorrect = Random.nextFloat() < (if (isComputerMode) 0.68f else 0.6f)
-                                            if (botCorrect) { oppScore += 20; oppStatus = "Locked (+20)" } else oppStatus = "Locked (0)"
-                                        }
-                                    }
-                                },
-                                shape = RoundedCornerShape(14.dp),
-                                border = BorderStroke(1.2.dp, btnBorder),
-                                colors = ButtonDefaults.outlinedButtonColors(containerColor = btnBg),
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)
-                            ) {
-                                Text(opt, fontFamily = DevanagariFontFamily, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Start)
-                            }
-                        }
-                        if (userLockedThisQ) {
-                            if (q.explanation.isNotBlank()) {
-                                Text(q.explanation, fontFamily = DevanagariFontFamily, fontSize = 12.sp, color = WarmGold)
-                            }
-                            Button(
-                                onClick = {
-                                    if (qIndex + 1 < battleQs.size) {
-                                        qIndex += 1
-                                    } else {
-                                        if (myScore >= oppScore) onWin()
-                                        phase = "result"
-                                    }
-                                },
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(if (qIndex + 1 < battleQs.size) "Next Question →" else "See Final Result", fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
+                    Spacer(modifier = Modifier.height(140.dp))
                 }
             }
 
             else -> {
-                val won = myScore >= oppScore
-                Spacer(modifier = Modifier.height(24.dp))
-                GlassCard(cornerRadius = 24.dp, borderColor = if (won) EmeraldNeon else RoseAlert, modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Icon(if (won) Icons.Filled.EmojiEvents else Icons.Filled.Refresh, contentDescription = null, tint = if (won) SaffronGold else RoseAlert, modifier = Modifier.size(60.dp))
-                        Text(if (won) "Victory! 🎉" else "Close Match!", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
-                        Text("You $myScore vs $opponentName $oppScore", style = MaterialTheme.typography.titleMedium)
-                        if (won) Text("+70 XP Earned!", style = MaterialTheme.typography.labelLarge, color = WarmGold)
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            OutlinedButton(onClick = { phase = "lobby" }, shape = RoundedCornerShape(16.dp)) { Text("Change Mode") }
-                            Button(
-                                onClick = {
-                                    myScore = 0; oppScore = 0; qIndex = 0
-                                    phase = if (isComputerMode) "battle" else "radar"
-                                },
-                                shape = RoundedCornerShape(16.dp)
-                            ) { Text("Rematch") }
+                // READY STATE: Either Waiting Radar (2-player room open) OR Live 30s Battle OR Result
+                val liveMatch by remember(effectiveReady.matchId) {
+                    onObserveLiveMatch(effectiveReady.matchId)
+                }.collectAsState(initial = null)
+
+                val isWaitingForGuest = !effectiveReady.isComputerMode &&
+                    effectiveReady.matchId.isNotBlank() &&
+                    effectiveReady.isHost &&
+                    (liveMatch == null || liveMatch?.status == "waiting")
+
+                if (isWaitingForGuest) {
+                    Column(
+                        modifier = Modifier.fillMaxSize().padding(top = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Box(modifier = Modifier.fillMaxWidth().height(260.dp), contentAlignment = Alignment.Center) {
+                            Canvas(modifier = Modifier.size(200.dp)) {
+                                val maxR = size.minDimension / 2f
+                                drawCircle(ElectricCyan.copy(alpha = 0.25f), maxR * 0.4f, style = Stroke(2.dp.toPx()))
+                                drawCircle(ElectricCyan.copy(alpha = 0.25f), maxR * 0.7f, style = Stroke(2.dp.toPx()))
+                                drawCircle(ElectricCyan.copy(alpha = 0.25f), maxR, style = Stroke(2.dp.toPx()))
+                                drawCircle(SaffronGold.copy(alpha = 1f - radiusFrac), maxR * radiusFrac, style = Stroke(4.dp.toPx()))
+                                drawCircle(EmeraldNeon, 10.dp.toPx(), Offset(center.x, center.y))
+                            }
+                        }
+                        Text(
+                            "✓ AI Prepared ${effectiveReady.questions.size} Questions!",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = EmeraldNeon,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Text(
+                            "Waiting for 2nd Live Player in $activeExamTitle room...",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = ElectricCyan,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center
+                        )
+                        Text(
+                            "Dusra student apna app khol kar 'Live 2-Player Battle' dabayega to dono ka real-time match shuru hoga! Ya aap turant Computer se khel sakte hain.",
+                            fontFamily = DevanagariFontFamily,
+                            fontSize = 12.sp,
+                            color = ext.subtleText,
+                            textAlign = TextAlign.Center
+                        )
+                        Button(
+                            onClick = onSwitchBattleToComputer,
+                            colors = ButtonDefaults.buttonColors(containerColor = SaffronGold, contentColor = Color(0xFF1F1200)),
+                            shape = RoundedCornerShape(18.dp),
+                            modifier = Modifier.fillMaxWidth().height(54.dp).testTag("fallback_play_computer_btn")
+                        ) {
+                            Icon(Icons.Filled.SmartToy, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Start vs Computer Now (30s Timer)", fontWeight = FontWeight.ExtraBold)
+                        }
+                        OutlinedButton(
+                            onClick = onResetBattleSession,
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) {
+                            Text("Cancel Room")
+                        }
+                    }
+                } else {
+                    // ACTIVE BATTLE OR FINAL RESULT
+                    val battleQs = effectiveReady.questions
+                    var qIndex by remember(effectiveReady) { mutableIntStateOf(0) }
+                    var myScore by remember(effectiveReady) { mutableIntStateOf(0) }
+                    var compScore by remember(effectiveReady) { mutableIntStateOf(0) }
+                    var compAnsweredThisQ by remember(effectiveReady) { mutableStateOf(false) }
+                    var compStatusText by remember(effectiveReady) { mutableStateOf("Thinking...") }
+                    var userLockedThisQ by remember(effectiveReady) { mutableStateOf(false) }
+                    var lastUserChoice by remember(effectiveReady) { mutableIntStateOf(-1) }
+                    var timedOutThisQ by remember(effectiveReady) { mutableStateOf(false) }
+                    var secondsLeft by remember(effectiveReady) { mutableIntStateOf(30) }
+                    var showResult by remember(effectiveReady) { mutableStateOf(false) }
+                    var winRewarded by remember(effectiveReady) { mutableStateOf(false) }
+
+                    val resolvedOppName = when {
+                        effectiveReady.isComputerMode -> "SuperEdu AI Bot"
+                        effectiveReady.isHost -> liveMatch?.guestName?.ifBlank { effectiveReady.opponentName } ?: effectiveReady.opponentName
+                        else -> liveMatch?.hostName?.ifBlank { effectiveReady.opponentName } ?: effectiveReady.opponentName
+                    }
+
+                    val resolvedOppScore = when {
+                        effectiveReady.isComputerMode -> compScore
+                        effectiveReady.isHost -> (liveMatch?.guestScore ?: 0L).toInt()
+                        else -> (liveMatch?.hostScore ?: 0L).toInt()
+                    }
+
+                    val resolvedOppAnswered = when {
+                        effectiveReady.isComputerMode -> if (compAnsweredThisQ) qIndex + 1 else qIndex
+                        effectiveReady.isHost -> (liveMatch?.guestAnsweredCount ?: 0L).toInt()
+                        else -> (liveMatch?.hostAnsweredCount ?: 0L).toInt()
+                    }
+
+                    val resolvedOppStatus = when {
+                        effectiveReady.isComputerMode -> compStatusText
+                        resolvedOppAnswered > qIndex -> "Answered Q${qIndex + 1} ✓"
+                        else -> "Solving ($resolvedOppAnswered/${battleQs.size})..."
+                    }
+
+                    // Per-question REAL-TIME 30-second countdown (30 -> 0) + Live Computer turn
+                    LaunchedEffect(qIndex, effectiveReady, showResult) {
+                        if (!showResult && qIndex < battleQs.size) {
+                            userLockedThisQ = false
+                            lastUserChoice = -1
+                            timedOutThisQ = false
+                            secondsLeft = 30
+                            compAnsweredThisQ = false
+                            compStatusText = if (effectiveReady.isComputerMode) "Solving (within 30s)..." else "Reading..."
+
+                            val botAnswerAtSecLeft = Random.nextInt(5, 24) // Computer answers between 6s and 25s elapsed
+                            while (secondsLeft > 0 && !showResult) {
+                                delay(1000L)
+                                secondsLeft -= 1
+                                if (effectiveReady.isComputerMode && !compAnsweredThisQ && secondsLeft <= botAnswerAtSecLeft) {
+                                    compAnsweredThisQ = true
+                                    val botCorrect = Random.nextFloat() < 0.68f
+                                    if (botCorrect) {
+                                        compScore += 20
+                                        compStatusText = "Locked (+20) @ ${30 - secondsLeft}s"
+                                    } else {
+                                        compStatusText = "Locked (0) @ ${30 - secondsLeft}s"
+                                    }
+                                }
+                            }
+                            if (secondsLeft == 0 && !userLockedThisQ && !showResult) {
+                                userLockedThisQ = true
+                                timedOutThisQ = true
+                                if (effectiveReady.isComputerMode && !compAnsweredThisQ) {
+                                    compAnsweredThisQ = true
+                                    val botCorrect = Random.nextFloat() < 0.65f
+                                    if (botCorrect) {
+                                        compScore += 20
+                                        compStatusText = "Locked (+20)"
+                                    } else {
+                                        compStatusText = "Locked (0)"
+                                    }
+                                }
+                                if (!effectiveReady.isComputerMode && effectiveReady.matchId.isNotBlank()) {
+                                    onUpdateLiveMatchProgress(
+                                        effectiveReady.matchId,
+                                        effectiveReady.isHost,
+                                        myScore,
+                                        qIndex + 1,
+                                        qIndex + 1 >= battleQs.size
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (showResult || qIndex >= battleQs.size) {
+                        val won = myScore >= resolvedOppScore
+                        LaunchedEffect(won) {
+                            if (won && !winRewarded) {
+                                winRewarded = true
+                                onWin()
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(20.dp))
+                        GlassCard(
+                            cornerRadius = 24.dp,
+                            borderColor = if (won) EmeraldNeon else RoseAlert,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    if (won) Icons.Filled.EmojiEvents else Icons.Filled.Refresh,
+                                    contentDescription = null,
+                                    tint = if (won) SaffronGold else RoseAlert,
+                                    modifier = Modifier.size(60.dp)
+                                )
+                                Text(
+                                    if (won) "Victory! 🎉" else "Close Match!",
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                                Text(
+                                    "You: $myScore pts  vs  $resolvedOppName: $resolvedOppScore pts",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    textAlign = TextAlign.Center
+                                )
+                                Text(
+                                    "${battleQs.size} AI Questions Completed",
+                                    fontSize = 12.sp,
+                                    color = ElectricCyan
+                                )
+                                if (won) {
+                                    Text("+120 XP Earned!", style = MaterialTheme.typography.labelLarge, color = WarmGold)
+                                }
+                                Button(
+                                    onClick = onResetBattleSession,
+                                    shape = RoundedCornerShape(16.dp),
+                                    modifier = Modifier.fillMaxWidth().height(50.dp)
+                                ) {
+                                    Text("Play New Battle", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    } else {
+                        val q = battleQs[qIndex]
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            // Live Split Scoreboard + 30s Real-Time Countdown
+                            GlassCard(cornerRadius = 20.dp, modifier = Modifier.fillMaxWidth()) {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column {
+                                            Text("YOU", style = MaterialTheme.typography.labelSmall, color = EmeraldNeon, fontWeight = FontWeight.Bold)
+                                            Text("$myScore pts", style = MaterialTheme.typography.titleLarge, color = EmeraldNeon, fontWeight = FontWeight.ExtraBold)
+                                        }
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Surface(
+                                                shape = RoundedCornerShape(50),
+                                                color = if (secondsLeft <= 7) RoseAlert.copy(alpha = 0.25f) else SaffronGold.copy(alpha = 0.2f),
+                                                border = BorderStroke(1.dp, if (secondsLeft <= 7) RoseAlert else SaffronGold)
+                                            ) {
+                                                Text(
+                                                    "⏱ ${secondsLeft}s / 30s",
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = if (secondsLeft <= 7) RoseAlert else SaffronGold,
+                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                                                )
+                                            }
+                                            Spacer(Modifier.height(4.dp))
+                                            Text(
+                                                "Q ${qIndex + 1} / ${battleQs.size}",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                        Column(horizontalAlignment = Alignment.End) {
+                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                if (effectiveReady.isComputerMode) {
+                                                    Icon(Icons.Filled.SmartToy, contentDescription = null, tint = RoseAlert, modifier = Modifier.size(14.dp))
+                                                }
+                                                Text(resolvedOppName.take(16), style = MaterialTheme.typography.labelSmall, color = RoseAlert, fontWeight = FontWeight.Bold)
+                                            }
+                                            Text("$resolvedOppScore pts", style = MaterialTheme.typography.titleLarge, color = RoseAlert, fontWeight = FontWeight.ExtraBold)
+                                            Text(
+                                                resolvedOppStatus,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (compAnsweredThisQ || resolvedOppAnswered > qIndex) WarmGold else ElectricCyan
+                                            )
+                                        }
+                                    }
+                                    LinearProgressIndicator(
+                                        progress = { (secondsLeft / 30f).coerceIn(0f, 1f) },
+                                        modifier = Modifier.fillMaxWidth().height(7.dp).clip(CircleShape),
+                                        color = if (secondsLeft <= 7) RoseAlert else ElectricCyan,
+                                        trackColor = ext.glassBorder
+                                    )
+                                }
+                            }
+
+                            GlassCard(cornerRadius = 22.dp, modifier = Modifier.fillMaxWidth()) {
+                                Column(
+                                    modifier = Modifier.padding(18.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Text(q.questionText, fontFamily = DevanagariFontFamily, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+
+                                    listOf(q.optionA, q.optionB, q.optionC, q.optionD).forEachIndexed { idx, opt ->
+                                        val isSelected = lastUserChoice == idx
+                                        val isCorrect = idx == q.correctIndex
+                                        val btnBg = when {
+                                            userLockedThisQ && isCorrect -> EmeraldNeon.copy(alpha = 0.25f)
+                                            userLockedThisQ && isSelected && !isCorrect -> RoseAlert.copy(alpha = 0.25f)
+                                            else -> Color.Transparent
+                                        }
+                                        val btnBorder = when {
+                                            userLockedThisQ && isCorrect -> EmeraldNeon
+                                            userLockedThisQ && isSelected && !isCorrect -> RoseAlert
+                                            else -> ext.glassBorder
+                                        }
+                                        OutlinedButton(
+                                            onClick = {
+                                                if (!userLockedThisQ) {
+                                                    userLockedThisQ = true
+                                                    lastUserChoice = idx
+                                                    if (idx == q.correctIndex) myScore += 20
+                                                    if (!effectiveReady.isComputerMode && effectiveReady.matchId.isNotBlank()) {
+                                                        onUpdateLiveMatchProgress(
+                                                            effectiveReady.matchId,
+                                                            effectiveReady.isHost,
+                                                            myScore,
+                                                            qIndex + 1,
+                                                            qIndex + 1 >= battleQs.size
+                                                        )
+                                                    }
+                                                }
+                                            },
+                                            shape = RoundedCornerShape(14.dp),
+                                            border = BorderStroke(1.2.dp, btnBorder),
+                                            colors = ButtonDefaults.outlinedButtonColors(containerColor = btnBg),
+                                            modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)
+                                        ) {
+                                            Text(opt, fontFamily = DevanagariFontFamily, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Start)
+                                        }
+                                    }
+
+                                    if (userLockedThisQ) {
+                                        if (timedOutThisQ) {
+                                            Text("⏱️ 30s Time Up! Sahi uttar highlight kiya gaya hai.", fontFamily = DevanagariFontFamily, fontSize = 12.sp, color = RoseAlert, fontWeight = FontWeight.Bold)
+                                        }
+                                        if (q.explanation.isNotBlank()) {
+                                            Text(q.explanation, fontFamily = DevanagariFontFamily, fontSize = 12.sp, color = WarmGold)
+                                        }
+                                        Button(
+                                            onClick = {
+                                                // If user advances early before bot's 30s tick fired, resolve bot's turn fairly
+                                                if (effectiveReady.isComputerMode && !compAnsweredThisQ) {
+                                                    compAnsweredThisQ = true
+                                                    if (Random.nextFloat() < 0.65f) {
+                                                        compScore += 20
+                                                    }
+                                                }
+                                                if (qIndex + 1 < battleQs.size) {
+                                                    qIndex += 1
+                                                } else {
+                                                    showResult = true
+                                                }
+                                            },
+                                            shape = RoundedCornerShape(14.dp),
+                                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                        ) {
+                                            Text(if (qIndex + 1 < battleQs.size) "Next Question →" else "See Final Result", fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(140.dp))
                         }
                     }
                 }
@@ -1268,7 +1553,7 @@ private fun CustomCourseBuilderScreen(
     }
 }
 
-// 6. REAL GEMINI AI TEST GENERATOR
+// 6. REAL SMART AI TEST GENERATOR
 @Composable
 private fun AiTestGeneratorScreen(
     uiState: AiQuizUiState,
@@ -1293,7 +1578,7 @@ private fun AiTestGeneratorScreen(
         item {
             GlassCard(cornerRadius = 22.dp, borderColor = CyberViolet.copy(alpha = 0.6f), modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Generate Custom MCQs with Gemini AI", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = ElectricCyan)
+                    Text("Generate Custom MCQs with Smart AI", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = ElectricCyan)
                     OutlinedTextField(value = topic, onValueChange = { topic = it }, label = { Text("Chapter / Topic") }, modifier = Modifier.fillMaxWidth())
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf("RPSC RAS", "Sainik", "RMS / RIMC", "JNV", "Class 8–12").forEach { e ->

@@ -129,7 +129,7 @@ fun RajasthanVisualStudioCard(
                     }
                     Column {
                         Text(
-                            "Gemini Rajasthan Visual Studio",
+                            "Smart AI Rajasthan Visual Studio",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.ExtraBold,
                             color = SaffronGold
@@ -152,7 +152,7 @@ fun RajasthanVisualStudioCard(
                     if (isLoading) {
                         CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = SaffronGold)
                     } else {
-                        Icon(Icons.Filled.AutoAwesome, contentDescription = "Refresh with Gemini", tint = SaffronGold)
+                        Icon(Icons.Filled.AutoAwesome, contentDescription = "Refresh with Smart AI", tint = SaffronGold)
                     }
                 }
             }

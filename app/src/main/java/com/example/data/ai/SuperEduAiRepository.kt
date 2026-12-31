@@ -1,12 +1,14 @@
 package com.example.data.ai
 
 import android.graphics.Bitmap
+import android.os.Build
 import android.util.Log
 import com.example.data.local.QuestionEntity
 import com.example.util.RedPenAnnotation
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.FirebaseAIException
 import com.google.firebase.ai.type.QuotaExceededException
 import com.google.firebase.ai.type.RequestTimeoutException
 import com.google.firebase.ai.type.Schema
@@ -257,13 +259,46 @@ class SuperEduAiRepository {
     private val primaryTrickModel by lazy { jsonModel("gemini-4-hydrogen", aiTrickSchema, ThinkingLevel.LOW) }
     private val fallbackTrickModel by lazy { jsonModel("gemini-3.5-flash-lite", aiTrickSchema, ThinkingLevel.MINIMAL) }
 
+    private fun scaleForAi(src: Bitmap, maxDim: Int = 1280): Bitmap {
+        val soft = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && src.config == Bitmap.Config.HARDWARE) {
+            src.copy(Bitmap.Config.ARGB_8888, false)
+        } else src
+        val w = soft.width
+        val h = soft.height
+        val longest = maxOf(w, h)
+        if (longest <= maxDim || w <= 0 || h <= 0) return soft
+        val ratio = maxDim.toFloat() / longest.toFloat()
+        return Bitmap.createScaledBitmap(
+            soft,
+            (w * ratio).toInt().coerceAtLeast(1),
+            (h * ratio).toInt().coerceAtLeast(1),
+            true
+        )
+    }
+
+    private fun parseJsonObjectSafely(raw: String): JSONObject {
+        val trimmed = raw.trim()
+        runCatching { return JSONObject(trimmed) }
+        val start = trimmed.indexOf('{')
+        val end = trimmed.lastIndexOf('}')
+        if (start >= 0 && end > start) {
+            return JSONObject(trimmed.substring(start, end + 1))
+        }
+        throw IllegalStateException("Smart AI returned an unreadable response format.")
+    }
+
     private fun isTransientAiFailure(e: Exception): Boolean {
         if (e is RequestTimeoutException || e is QuotaExceededException) return true
-        if (e is ServerException) {
-            val msg = e.message.orEmpty().lowercase()
-            if ("app check" in msg || NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(msg)) return false
+        val msg = e.message.orEmpty().lowercase()
+        if ("app check" in msg || "appcheck" in msg || "attestation" in msg || NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(msg)) {
+            return false
+        }
+        if (e is ServerException || e is FirebaseAIException) {
             return TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(msg) ||
-                TRANSIENT_SERVER_ERROR_PHRASES.any { it in msg }
+                TRANSIENT_SERVER_ERROR_PHRASES.any { it in msg } ||
+                "not found" in msg ||
+                "unsupported" in msg ||
+                "internal" in msg
         }
         return false
     }
@@ -293,8 +328,9 @@ class SuperEduAiRepository {
         examTag: String = "RPSC RAS",
         onPartial: (String) -> Unit
     ): String {
+        val safeImage = image?.let { scaleForAi(it) }
         val promptContent = content {
-            if (image != null) image(image)
+            if (safeImage != null) image(safeImage)
             text(
                 "Target Exam: $examTag.\n" +
                     "Student Doubt: ${question.ifBlank { "Please solve and explain the question shown in this image step by step." }}\n" +
@@ -345,7 +381,7 @@ class SuperEduAiRepository {
         }
         if (jsonString.isBlank()) throw IllegalStateException("AI returned an empty quiz payload.")
 
-        val root = JSONObject(jsonString)
+        val root = parseJsonObjectSafely(jsonString)
         val array = root.getJSONArray("questions")
         return (0 until array.length()).map { i ->
             val obj = array.getJSONObject(i)
@@ -362,6 +398,85 @@ class SuperEduAiRepository {
                 explanation = obj.optString("explanation", "")
             )
         }
+    }
+
+    /**
+     * Generates 25 to 50 distinct exam-grade MCQs in safe batches for the 1v1 Battle Arena.
+     */
+    suspend fun generateBattleQuestions(
+        topic: String,
+        examTag: String,
+        count: Int,
+        difficulty: String,
+        onProgress: (generated: Int, total: Int) -> Unit = { _, _ -> }
+    ): List<QuestionEntity> {
+        val targetTotal = count.coerceIn(25, 50)
+        val collected = mutableListOf<QuestionEntity>()
+        val seenStems = mutableSetOf<String>()
+        var attempts = 0
+
+        while (collected.size < targetTotal && attempts < 5) {
+            currentCoroutineContext().ensureActive()
+            attempts++
+            val remaining = targetTotal - collected.size
+            val batchSize = remaining.coerceAtMost(15)
+            val avoidHint = if (collected.isEmpty()) {
+                ""
+            } else {
+                val recent = collected.takeLast(12).joinToString(" | ") { it.questionText.take(45) }
+                "\n- DO NOT repeat any of these already-generated questions: $recent"
+            }
+            val hardGuidance = if (difficulty.contains("Hard", ignoreCase = true) || difficulty.contains("RAS", ignoreCase = true)) {
+                "- Authentic RPSC RAS Prelims/Mains analytical & factual level with close distractors."
+            } else {
+                "- Exam-accurate moderate level with clear distractors."
+            }
+            val prompt = """
+                Generate $batchSize UNIQUE multiple choice questions (MCQs) for a fast 30-second-per-question live 1v1 quiz battle.
+                Exam: $examTag
+                Topic: $topic
+                Difficulty: $difficulty
+                Requirements:
+                $hardGuidance
+                - Keep questionText, options, and explanation crisp and clear (under 180 chars each) in bilingual Hindi+English terms.
+                - correctIndex must be 0, 1, 2, or 3.$avoidHint
+            """.trimIndent()
+
+            val jsonString = runWithFallback(primaryQuizModel, fallbackQuizModel) { model ->
+                val buffer = StringBuilder()
+                model.generateContentStream(prompt).collect { chunk -> buffer.append(chunk.text.orEmpty()) }
+                buffer.toString()
+            }
+            if (jsonString.isBlank()) throw IllegalStateException("AI returned an empty battle quiz batch.")
+
+            val root = parseJsonObjectSafely(jsonString)
+            val array = root.optJSONArray("questions") ?: continue
+            for (i in 0 until array.length()) {
+                if (collected.size >= targetTotal) break
+                val obj = array.optJSONObject(i) ?: continue
+                val stem = obj.optString("questionText", "").trim()
+                val stemKey = stem.lowercase().replace(Regex("[^a-z0-9\\u0900-\\u097F]"), "").take(70)
+                if (stem.isBlank() || stemKey in seenStems) continue
+                seenStems += stemKey
+                collected += QuestionEntity(
+                    subjectTag = topic.take(20),
+                    examTag = examTag,
+                    category = "AI_BATTLE",
+                    questionText = stem,
+                    optionA = obj.optString("optionA", "Option A"),
+                    optionB = obj.optString("optionB", "Option B"),
+                    optionC = obj.optString("optionC", "Option C"),
+                    optionD = obj.optString("optionD", "Option D"),
+                    correctIndex = obj.optInt("correctIndex", 0).coerceIn(0, 3),
+                    explanation = obj.optString("explanation", "")
+                )
+            }
+            onProgress(collected.size, targetTotal)
+        }
+        if (collected.size < 25) {
+            throw IllegalStateException("Generated only ${collected.size} questions; please retry.")
+        }
+        return collected.take(targetTotal)
     }
 
     suspend fun generateMainsQuestionPaper(
@@ -390,7 +505,7 @@ class SuperEduAiRepository {
             model.generateContentStream(prompt).collect { buf.append(it.text.orEmpty()) }
             buf.toString()
         }
-        val root = JSONObject(json)
+        val root = parseJsonObjectSafely(json)
         val rubricArr = root.optJSONArray("rubricPoints")
         val rubrics = buildList {
             if (rubricArr != null) {
@@ -412,9 +527,10 @@ class SuperEduAiRepository {
         answerBitmap: Bitmap?,
         typedAnswer: String
     ): MainsEvaluationResult {
+        val safeAnswerBmp = answerBitmap?.let { scaleForAi(it) }
         val evalContent = content {
-            if (answerBitmap != null) {
-                image(answerBitmap)
+            if (safeAnswerBmp != null) {
+                image(safeAnswerBmp)
             }
             text(
                 """
@@ -438,7 +554,7 @@ class SuperEduAiRepository {
             model.generateContentStream(evalContent).collect { buf.append(it.text.orEmpty()) }
             buf.toString()
         }
-        val root = JSONObject(json)
+        val root = parseJsonObjectSafely(json)
         val marks = root.optDouble("marksAwarded", (maxMarks * 0.6)).toFloat().coerceIn(0f, maxMarks.toFloat())
         val annArr = root.optJSONArray("annotations")
         val annotations = buildList {
@@ -489,7 +605,7 @@ class SuperEduAiRepository {
             model.generateContentStream(prompt).collect { buf.append(it.text.orEmpty()) }
             buf.toString()
         }
-        val root = JSONObject(json)
+        val root = parseJsonObjectSafely(json)
         val flowArr = root.optJSONArray("flowchartSteps")
         val palette = listOf("#F59E0B", "#06B6D4", "#10B981", "#EC4899", "#8B5CF6")
         val steps = buildList {
@@ -565,7 +681,7 @@ class SuperEduAiRepository {
             buf.toString()
         }
         if (json.isBlank()) throw IllegalStateException("AI returned an empty trick response.")
-        val root = JSONObject(json)
+        val root = parseJsonObjectSafely(json)
         val arr = root.optJSONArray("cards")
         val cards = buildList {
             if (arr != null) {

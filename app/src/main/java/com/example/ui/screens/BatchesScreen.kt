@@ -28,6 +28,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.cloud.CloudPublicGroupMessage
 import com.example.data.local.BatchEntity
 import com.example.data.local.CourseEnrollmentEntity
 import com.example.data.local.LectureEntity
@@ -44,6 +45,7 @@ import com.example.util.YouTubeUtils
  * - Once enrolled -> shows "Study →" button (NO self-unenroll!)
  * - Admin can block/unblock enrolled students from Admin Panel
  * - Admin gets quick "+ Course" & "+ Content" buttons (Video / Video+PDF / PDF, NO manual Duration input!)
+ * - Includes Public Students Group chat with images & ⭐ Good Doubts
  */
 @Composable
 fun BatchesScreen(
@@ -52,6 +54,10 @@ fun BatchesScreen(
     enrolledBatchIds: Set<Long> = emptySet(),
     currentUid: String = "",
     isAdmin: Boolean = false,
+    publicGroupMessages: List<CloudPublicGroupMessage> = emptyList(),
+    onSendPublicGroupMessage: (String, String, Boolean) -> Unit = { _, _, _ -> },
+    onTogglePublicGoodDoubt: (CloudPublicGroupMessage) -> Unit = {},
+    onDeletePublicGroupMessage: (CloudPublicGroupMessage) -> Unit = {},
     onEnrollCourse: (BatchEntity) -> Unit,
     onOpenCourseStudy: (BatchEntity) -> Unit,
     onOpenAdminCms: () -> Unit = {},
@@ -63,6 +69,7 @@ fun BatchesScreen(
     var searchQuery by remember { mutableStateOf("") }
     var showCreateCourseDialog by remember { mutableStateOf(false) }
     var showAddContentDialog by remember { mutableStateOf(false) }
+    var showPublicGroup by remember { mutableStateOf(false) }
 
     val filteredBatches = remember(batches, searchQuery) {
         val q = searchQuery.trim()
@@ -176,6 +183,15 @@ fun BatchesScreen(
             )
         }
 
+        // Public Students Group Banner (Chat + Photo + ⭐ Good Doubts)
+        item {
+            PublicGroupBannerCard(
+                totalMessages = publicGroupMessages.size,
+                goodDoubtCount = publicGroupMessages.count { it.goodDoubt },
+                onOpenGroup = { showPublicGroup = true }
+            )
+        }
+
         if (filteredBatches.isEmpty()) {
             item {
                 GlassCard(cornerRadius = 20.dp, modifier = Modifier.fillMaxWidth()) {
@@ -235,6 +251,18 @@ fun BatchesScreen(
                 onSaveLecture(lec, addFreePdf)
                 showAddContentDialog = false
             }
+        )
+    }
+
+    if (showPublicGroup) {
+        PublicGroupChatDialog(
+            messages = publicGroupMessages,
+            currentUid = currentUid,
+            isAdmin = isAdmin,
+            onSendMessage = onSendPublicGroupMessage,
+            onToggleGoodDoubt = onTogglePublicGoodDoubt,
+            onDeleteMessage = onDeletePublicGroupMessage,
+            onDismiss = { showPublicGroup = false }
         )
     }
 }

@@ -26,12 +26,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.cloud.CloudPublicGroupMessage
 import com.example.data.local.*
 import com.example.ui.components.SmartImage
 
 /**
  * Dedicated Course Study Room opened when a student taps "Study →" on an enrolled course.
- * Shows 3 clean tabs:
+ * Shows 3 clean tabs + Public Group shortcut:
  * 1. Classes & PDFs (Video, Video+PDF, standalone PDF — tapping standalone PDF opens Player 3!)
  * 2. Tests (linked SeriesTestEntity items ready to attempt)
  * 3. Course Doubt (special student <-> teacher doubt chat scoped to this course!)
@@ -45,6 +46,11 @@ fun CourseStudyScreen(
     questions: List<SeriesQuestionEntity>,
     doubts: List<CourseDoubtEntity>,
     isAdmin: Boolean,
+    currentUid: String = "",
+    publicGroupMessages: List<CloudPublicGroupMessage> = emptyList(),
+    onSendPublicGroupMessage: (String, String, Boolean) -> Unit = { _, _, _ -> },
+    onTogglePublicGoodDoubt: (CloudPublicGroupMessage) -> Unit = {},
+    onDeletePublicGroupMessage: (CloudPublicGroupMessage) -> Unit = {},
     onBack: () -> Unit,
     onPlayLecture: (LectureEntity) -> Unit,
     onOpenFullPdf: (String, String) -> Unit,
@@ -53,6 +59,7 @@ fun CourseStudyScreen(
     onAdminOpenContentAdder: () -> Unit
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
+    var showPublicGroup by remember { mutableStateOf(false) }
     val tabs = listOf("Classes & PDF", "Tests", "Doubt Room")
     val batchCloudId = remember(batch) { batch.cloudId.ifBlank { "local_batch_${batch.id}" } }
 
@@ -84,6 +91,12 @@ fun CourseStudyScreen(
                     }
                 },
                 actions = {
+                    IconButton(
+                        onClick = { showPublicGroup = true },
+                        modifier = Modifier.testTag("course_study_public_group_btn")
+                    ) {
+                        Icon(Icons.Filled.Forum, contentDescription = "Public Students Group", tint = Color(0xFF22D3EE))
+                    }
                     if (isAdmin) {
                         TextButton(onClick = onAdminOpenContentAdder) {
                             Icon(Icons.Default.AddCircleOutline, null, Modifier.size(16.dp))
@@ -343,6 +356,18 @@ fun CourseStudyScreen(
                 }
             }
         }
+    }
+
+    if (showPublicGroup) {
+        PublicGroupChatDialog(
+            messages = publicGroupMessages,
+            currentUid = currentUid,
+            isAdmin = isAdmin,
+            onSendMessage = onSendPublicGroupMessage,
+            onToggleGoodDoubt = onTogglePublicGoodDoubt,
+            onDeleteMessage = onDeletePublicGroupMessage,
+            onDismiss = { showPublicGroup = false }
+        )
     }
 }
 

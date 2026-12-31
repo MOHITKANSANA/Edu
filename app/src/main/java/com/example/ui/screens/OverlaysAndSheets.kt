@@ -58,7 +58,7 @@ fun DoubtEngineSheet(
     val ext = LocalSuperEduColors.current
 
     val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bmp ->
-        if (bmp != null) attachedBitmap = bmp
+        if (bmp != null) attachedBitmap = scaleBitmapSafe(bmp, 1280)
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -69,12 +69,16 @@ fun DoubtEngineSheet(
     val galleryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
             runCatching {
-                attachedBitmap = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri))
+                val decoded = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, _, _ ->
+                        decoder.isMutableRequired = false
+                        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                    }
                 } else {
                     @Suppress("DEPRECATION")
                     MediaStore.Images.Media.getBitmap(context.contentResolver, uri)
                 }
+                attachedBitmap = scaleBitmapSafe(decoded, 1280)
             }
         }
     }
@@ -168,7 +172,7 @@ fun DoubtEngineSheet(
                     .testTag("doubt_submit_btn"),
                 colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = Color.White)
             ) {
-                Text(if (uiState is AiDoubtUiState.Loading) "Analyzing with Gemini..." else "Get Step-by-Step Solution", fontWeight = FontWeight.Bold)
+                Text(if (uiState is AiDoubtUiState.Loading) "Analyzing with Smart AI..." else "Get Step-by-Step Solution", fontWeight = FontWeight.Bold)
             }
 
             // Streaming AI Output
@@ -357,4 +361,18 @@ fun NotificationsSheet(
             }
         }
     }
+}
+
+private fun scaleBitmapSafe(src: Bitmap, maxDim: Int): Bitmap {
+    val soft = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && src.config == Bitmap.Config.HARDWARE) {
+        src.copy(Bitmap.Config.ARGB_8888, false)
+    } else src
+    val w = soft.width
+    val h = soft.height
+    val longest = maxOf(w, h)
+    if (longest <= maxDim || w <= 0 || h <= 0) return soft
+    val ratio = maxDim.toFloat() / longest.toFloat()
+    val nw = (w * ratio).toInt().coerceAtLeast(1)
+    val nh = (h * ratio).toInt().coerceAtLeast(1)
+    return Bitmap.createScaledBitmap(soft, nw, nh, true)
 }

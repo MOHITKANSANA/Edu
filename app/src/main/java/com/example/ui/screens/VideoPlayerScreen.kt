@@ -40,8 +40,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -431,9 +433,9 @@ fun VideoPlayerScreen(
                 modifier = if (isAudioMode) {
                     Modifier.size(2.dp).alpha(0.01f) // keeps audio alive continuously without taking screen space
                 } else if (isFullscreen) {
-                    Modifier.fillMaxWidth().weight(1f).background(Color.Black)
+                    Modifier.fillMaxWidth().weight(1f).background(Color.Black).clipToBounds()
                 } else {
-                    Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)
+                    Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black).clipToBounds()
                 }
             ) {
                 YouTubeSuperRasWebView(
@@ -458,10 +460,17 @@ fun VideoPlayerScreen(
                     onError = { err ->
                         playerErrorText = err
                     },
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            if (!isAudioMode) {
+                                scaleX = 1.09f
+                                scaleY = 1.09f
+                            }
+                        }
                 )
 
-                // Watermark-Free Native Shield (blocks YouTube tap chrome, covers corner watermark & pause cards without cropping slides)
+                // Zero-Watermark Native Shield (crops edge logos, blocks YouTube tap chrome, covers corner watermark & pause/loading/end cards)
                 if (!isAudioMode && playerErrorText == null) {
                     Box(
                         modifier = Modifier
@@ -471,43 +480,44 @@ fun VideoPlayerScreen(
                                 interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                             ) { togglePlayPause() }
                     ) {
-                        // Subtle top edge gradient softens brief YouTube title flash on load
+                        // Solid top edge shield completely hides YouTube channel/title bar
                         Box(
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
                                 .fillMaxWidth()
-                                .height(34.dp)
+                                .height(38.dp)
                                 .background(
                                     Brush.verticalGradient(
-                                        listOf(Color(0xDD000000), Color.Transparent)
+                                        listOf(Color(0xFF050814), Color(0xEC050814), Color.Transparent)
                                     )
                                 )
                         )
 
-                        // Subtle bottom edge gradient + SUPER RAS badge cleanly masks YouTube corner watermark
+                        // Bottom edge shield + opaque SUPER RAS corner shield hides YouTube bottom-right watermark
                         Box(
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .fillMaxWidth()
-                                .height(34.dp)
+                                .height(40.dp)
                                 .background(
                                     Brush.verticalGradient(
-                                        listOf(Color.Transparent, Color(0xEC000000))
+                                        listOf(Color.Transparent, Color(0xF0050814), Color(0xFF050814))
                                     )
                                 )
                         )
                         Surface(
-                            shape = RoundedCornerShape(topStart = 10.dp),
-                            color = Color(0xFF0A0F1F),
-                            border = BorderStroke(1.dp, SaffronGold.copy(alpha = 0.5f)),
+                            shape = RoundedCornerShape(topStart = 12.dp),
+                            color = Color(0xFF050814),
+                            border = BorderStroke(1.dp, SaffronGold.copy(alpha = 0.65f)),
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
-                                .padding(0.dp)
+                                .widthIn(min = 144.dp)
+                                .heightIn(min = 38.dp)
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                horizontalArrangement = Arrangement.Center
                             ) {
                                 Box(
                                     modifier = Modifier
@@ -515,49 +525,65 @@ fun VideoPlayerScreen(
                                         .clip(CircleShape)
                                         .background(SaffronGold)
                                 )
+                                Spacer(Modifier.width(6.dp))
                                 Text(
-                                    text = "SUPER RAS HD",
+                                    text = "SUPER RAS • HD",
                                     color = Color.White,
-                                    fontSize = 10.sp,
+                                    fontSize = 10.5.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     letterSpacing = 0.6.sp
                                 )
                             }
                         }
 
-                        // Native Pause / Replay Glass Cover (completely hides YouTube 'More videos' / 'Watch on YouTube' overlay!)
-                        if (ytState == 2 || ytState == 0) {
+                        // Native Loading / Pause / Replay Opaque Cover (covers ALL non-playing states: -1, 0, 2, 3, 5 so YouTube chrome NEVER flashes!)
+                        if (ytState != 1) {
+                            val isBufferingOrInit = ytState == -1 || ytState == 3 || ytState == 5
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .background(Color(0xCC060914)),
+                                    .background(Color(0xF5050814)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Column(
                                     horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = SaffronGold,
-                                        shadowElevation = 8.dp,
-                                        modifier = Modifier.size(58.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                imageVector = if (ytState == 0) Icons.Filled.Replay else Icons.Filled.PlayArrow,
-                                                contentDescription = if (ytState == 0) "Replay" else "Resume",
-                                                tint = Color(0xFF1F1200),
-                                                modifier = Modifier.size(34.dp)
-                                            )
+                                    if (isBufferingOrInit) {
+                                        CircularProgressIndicator(
+                                            color = SaffronGold,
+                                            strokeWidth = 3.dp,
+                                            modifier = Modifier.size(44.dp)
+                                        )
+                                        Text(
+                                            text = "Loading HD Class...",
+                                            color = Color.White,
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    } else {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = SaffronGold,
+                                            shadowElevation = 8.dp,
+                                            modifier = Modifier.size(58.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = if (ytState == 0) Icons.Filled.Replay else Icons.Filled.PlayArrow,
+                                                    contentDescription = if (ytState == 0) "Replay" else "Resume",
+                                                    tint = Color(0xFF1F1200),
+                                                    modifier = Modifier.size(34.dp)
+                                                )
+                                            }
                                         }
+                                        Text(
+                                            text = if (ytState == 0) "Class Complete • Tap to Replay" else "PAUSED • Tap to Resume",
+                                            color = Color.White,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
                                     }
-                                    Text(
-                                        text = if (ytState == 0) "Class Complete • Tap to Replay" else "PAUSED • Tap to Resume",
-                                        color = Color.White,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
                                 }
                             }
                         }
@@ -1470,9 +1496,9 @@ private fun YouTubeSuperRasWebView(
           <style>
             * { margin:0; padding:0; box-sizing:border-box; }
             html, body { width:100%; height:100%; background:#000; overflow:hidden; }
-            #player, #player iframe, iframe { width:100vw; height:100vh; display:block; border:0; background:#000; visibility:visible; opacity:1; }
+            #player, #player iframe, iframe { width:104vw; height:104vh; margin-left:-2vw; margin-top:-2vh; display:block; border:0; background:#000; visibility:visible; opacity:1; }
             /* Hide YouTube popout logo/watermark edge */
-            .ytp-watermark, .ytp-youtube-button, .ytp-title, .ytp-pause-overlay { display:none !important; opacity:0 !important; pointer-events:none !important; }
+            .ytp-watermark, .ytp-youtube-button, .ytp-title, .ytp-title-link, .ytp-chrome-top, .ytp-pause-overlay, .ytp-ce-element, .ytp-show-cards-title, .ytp-gradient-top, .ytp-gradient-bottom, a[href*="youtube.com"] { display:none !important; opacity:0 !important; pointer-events:none !important; visibility:hidden !important; }
           </style>
         </head>
         <body>

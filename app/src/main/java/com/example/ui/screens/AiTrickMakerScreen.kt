@@ -114,7 +114,7 @@ fun AiTrickMakerScreen(
                         fontWeight = FontWeight.ExtraBold
                     )
                     Text(
-                        "Gemini Mnemonics • Shortcuts • Voice Listen",
+                        "Smart AI Mnemonics • Shortcuts • Voice Listen",
                         style = MaterialTheme.typography.labelSmall,
                         color = ext.subtleText
                     )
@@ -276,7 +276,7 @@ fun AiTrickMakerScreen(
                             ) {
                                 Icon(Icons.Filled.TipsAndUpdates, contentDescription = null, tint = SaffronGold, modifier = Modifier.size(28.dp))
                                 Text(
-                                    "Upar koi bhi topic select karein ya type karein aur Gemini se instant funny Hindi trick banwayein!",
+                                    "Upar koi bhi topic select karein ya type karein aur Smart AI se instant funny Hindi trick banwayein!",
                                     fontFamily = DevanagariFontFamily,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = ext.subtleText

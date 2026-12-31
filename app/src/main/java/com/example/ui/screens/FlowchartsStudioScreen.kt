@@ -1,5 +1,11 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColor
+import androidx.compose.animation.core.*
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -8,7 +14,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -26,14 +31,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Fill
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.data.cloud.CloudFlowchart
 import com.example.data.local.FlowchartItem
 import com.example.data.local.FlowchartsCatalog
 import com.example.ui.components.bounceClick
@@ -57,6 +63,9 @@ private val FLOW_PALETTES: List<Pair<Color, Color>> = listOf(
 @Composable
 fun FlowchartsStudioScreen(
     isAdmin: Boolean = false,
+    cloudFlowcharts: List<CloudFlowchart> = emptyList(),
+    onSaveFlowchart: (FlowchartItem) -> Unit = {},
+    onDeleteFlowchart: (FlowchartItem) -> Unit = {},
     onSwitchToTools: () -> Unit = {},
     onOpenCopyChecker: () -> Unit = {},
     onOpenTrickMaker: () -> Unit = {},
@@ -64,17 +73,49 @@ fun FlowchartsStudioScreen(
 ) {
     val ext = LocalSuperEduColors.current
     val baseItems = remember { FlowchartsCatalog.all() }
-    var customItems by remember { mutableStateOf<List<FlowchartItem>>(emptyList()) }
-    var editedMap by remember { mutableStateOf<Map<Int, FlowchartItem>>(emptyMap()) }
     var bookmarkedIds by remember { mutableStateOf<Set<Int>>(emptySet()) }
 
-    val allCharts = remember(baseItems, customItems, editedMap) {
-        (customItems + baseItems.map { editedMap[it.id] ?: it })
+    val allCharts = remember(baseItems, cloudFlowcharts) {
+        val cloudById = cloudFlowcharts.associateBy { it.chartIdNum.toInt() }
+        val customNew = cloudFlowcharts
+            .filter { cf -> !cf.deleted && baseItems.none { it.id == cf.chartIdNum.toInt() } }
+            .map { cf ->
+                FlowchartItem(
+                    id = cf.chartIdNum.toInt(),
+                    code = cf.code.ifBlank { "FC-${cf.chartIdNum}" },
+                    category = cf.category.ifBlank { "Raj History" },
+                    examTag = cf.examTag.ifBlank { "RAS" },
+                    title = cf.title,
+                    rootNode = cf.rootNode,
+                    steps = cf.stepsJoined.lines().map { it.trim() }.filter { it.isNotBlank() }.ifEmpty { listOf("Step 1") },
+                    shortNote = cf.shortNote,
+                    memoryTrick = cf.memoryTrick,
+                    paletteIndex = cf.paletteIndex.toInt()
+                )
+            }
+        val mergedBase = baseItems.mapNotNull { base ->
+            val override = cloudById[base.id]
+            if (override == null) base
+            else if (override.deleted) null
+            else FlowchartItem(
+                id = base.id,
+                code = override.code.ifBlank { base.code },
+                category = override.category.ifBlank { base.category },
+                examTag = override.examTag.ifBlank { base.examTag },
+                title = override.title.ifBlank { base.title },
+                rootNode = override.rootNode.ifBlank { base.rootNode },
+                steps = override.stepsJoined.lines().map { it.trim() }.filter { it.isNotBlank() }.ifEmpty { base.steps },
+                shortNote = override.shortNote.ifBlank { base.shortNote },
+                memoryTrick = override.memoryTrick.ifBlank { base.memoryTrick },
+                paletteIndex = override.paletteIndex.toInt()
+            )
+        }
+        customNew + mergedBase
     }
 
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf("All") }
-    var gridView by remember { mutableStateOf(true) }
+    var currentIndex by remember { mutableIntStateOf(0) }
     var viewingChart by remember { mutableStateOf<FlowchartItem?>(null) }
     var editingChart by remember { mutableStateOf<FlowchartItem?>(null) }
     var showAddDialog by remember { mutableStateOf(false) }
@@ -99,9 +140,32 @@ fun FlowchartsStudioScreen(
         }
     }
 
-    val chunkedPairs = remember(filteredCharts, gridView) {
-        if (gridView) filteredCharts.chunked(2) else emptyList()
+    val safeIndex = currentIndex.coerceIn(0, (filteredCharts.size - 1).coerceAtLeast(0))
+    LaunchedEffect(filteredCharts.size) {
+        if (currentIndex != safeIndex) currentIndex = safeIndex
     }
+    val focusedChart = filteredCharts.getOrNull(safeIndex)
+
+    // Continuous infinite colorful animation for Flowchart Studio
+    val infinite = rememberInfiniteTransition(label = "flowchartRainbow")
+    val animColorA by infinite.animateColor(
+        initialValue = SaffronGold,
+        targetValue = MagentaPulse,
+        animationSpec = infiniteRepeatable(tween(2600, easing = LinearEasing), RepeatMode.Reverse),
+        label = "fcA"
+    )
+    val animColorB by infinite.animateColor(
+        initialValue = ElectricCyan,
+        targetValue = EmeraldNeon,
+        animationSpec = infiniteRepeatable(tween(2600, easing = LinearEasing), RepeatMode.Reverse),
+        label = "fcB"
+    )
+    val stepPulse by infinite.animateFloat(
+        initialValue = 0.96f,
+        targetValue = 1.05f,
+        animationSpec = infiniteRepeatable(tween(1300, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "stepPulse"
+    )
 
     LazyColumn(
         modifier = Modifier
@@ -110,12 +174,12 @@ fun FlowchartsStudioScreen(
         contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 148.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Header Banner
+        // Header Banner with continuous animated rainbow border
         item {
             Surface(
                 shape = RoundedCornerShape(22.dp),
                 color = Color.Transparent,
-                border = BorderStroke(1.dp, SaffronGold.copy(alpha = 0.35f)),
+                border = BorderStroke(1.8.dp, Brush.linearGradient(listOf(animColorA, animColorB, SaffronGold))),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -136,14 +200,14 @@ fun FlowchartsStudioScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                text = "📊 Colorful Flowcharts & Short Notes",
+                                text = "📊 1-by-1 Animated Flowcharts",
                                 fontFamily = DevanagariFontFamily,
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 18.sp,
                                 color = Color.White
                             )
                             Text(
-                                text = "${allCharts.size} Visual Charts • Hindi + English Short Notes • Tricks",
+                                text = "${allCharts.size} Charts • Ek Saath Ek Chart • Live Cloud Editable",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = WarmGold
                             )
@@ -159,7 +223,6 @@ fun FlowchartsStudioScreen(
                         }
                     }
 
-                    // Mode Switcher: Flowcharts vs Smart Tools
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Surface(
                             shape = RoundedCornerShape(50),
@@ -173,7 +236,7 @@ fun FlowchartsStudioScreen(
                             ) {
                                 Icon(Icons.Filled.AccountTree, contentDescription = null, tint = Color(0xFF1A0918), modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(5.dp))
-                                Text("Flowcharts (${allCharts.size})", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF1A0918))
+                                Text("Single View (${allCharts.size})", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF1A0918))
                             }
                         }
                         Surface(
@@ -197,12 +260,11 @@ fun FlowchartsStudioScreen(
                         }
                     }
 
-                    // Colorful Quick Launchers for AI Copy Checker & AI Trick Maker
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Surface(
                             shape = RoundedCornerShape(14.dp),
                             color = Color.Transparent,
-                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.3f)),
                             modifier = Modifier
                                 .weight(1f)
                                 .bounceClick(onClick = onOpenCopyChecker)
@@ -223,7 +285,7 @@ fun FlowchartsStudioScreen(
                         Surface(
                             shape = RoundedCornerShape(14.dp),
                             color = Color.Transparent,
-                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.3f)),
                             modifier = Modifier
                                 .weight(1f)
                                 .bounceClick(onClick = onOpenTrickMaker)
@@ -246,39 +308,27 @@ fun FlowchartsStudioScreen(
             }
         }
 
-        // Search Bar + Grid/List Toggle
+        // Search Bar
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    placeholder = { Text("Search 156+ flowcharts, RAS, Polity, Maths...", fontSize = 13.sp) },
-                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = SaffronGold) },
-                    trailingIcon = {
-                        if (searchQuery.isNotBlank()) {
-                            IconButton(onClick = { searchQuery = "" }) {
-                                Icon(Icons.Filled.Close, contentDescription = "Clear search")
-                            }
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = {
+                    searchQuery = it
+                    currentIndex = 0
+                },
+                placeholder = { Text("Search flowchart by topic, code (FC-001), RAS...", fontSize = 13.sp) },
+                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = SaffronGold) },
+                trailingIcon = {
+                    if (searchQuery.isNotBlank()) {
+                        IconButton(onClick = { searchQuery = ""; currentIndex = 0 }) {
+                            Icon(Icons.Filled.Close, contentDescription = "Clear search")
                         }
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.weight(1f).testTag("flowchart_search_input")
-                )
-                FilledTonalIconButton(
-                    onClick = { gridView = !gridView },
-                    modifier = Modifier.size(48.dp).testTag("flowchart_view_toggle")
-                ) {
-                    Icon(
-                        if (gridView) Icons.Filled.ViewAgenda else Icons.Filled.GridView,
-                        contentDescription = "Toggle Grid or List"
-                    )
-                }
-            }
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth().testTag("flowchart_search_input")
+            )
         }
 
         // Scrollable Category Chips
@@ -298,7 +348,10 @@ fun FlowchartsStudioScreen(
                     val active = selectedCategory == cat
                     FilterChip(
                         selected = active,
-                        onClick = { selectedCategory = cat },
+                        onClick = {
+                            selectedCategory = cat
+                            currentIndex = 0
+                        },
                         label = {
                             Text(
                                 text = "$cat ($count)",
@@ -317,7 +370,7 @@ fun FlowchartsStudioScreen(
             }
         }
 
-        if (filteredCharts.isEmpty()) {
+        if (focusedChart == null) {
             item {
                 Surface(
                     shape = RoundedCornerShape(18.dp),
@@ -336,40 +389,74 @@ fun FlowchartsStudioScreen(
                     }
                 }
             }
-        } else if (gridView) {
-            items(chunkedPairs, key = { pair -> pair.joinToString("-") { it.id.toString() } }) { pair ->
+        } else {
+            // Top Single-Card Navigator Bar (Shows ONLY 1 Flowchart at a time!)
+            item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    pair.forEach { chart ->
-                        FlowchartPosterCard(
-                            item = chart,
-                            isSaved = chart.id in bookmarkedIds,
-                            isAdmin = isAdmin,
-                            onClick = { viewingChart = chart },
-                            onToggleSave = {
-                                bookmarkedIds = if (chart.id in bookmarkedIds) bookmarkedIds - chart.id else bookmarkedIds + chart.id
-                            },
-                            onEdit = { editingChart = chart },
-                            modifier = Modifier.weight(1f)
+                    OutlinedButton(
+                        onClick = { if (safeIndex > 0) currentIndex = safeIndex - 1 },
+                        enabled = safeIndex > 0,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("flowchart_prev_btn")
+                    ) {
+                        Icon(Icons.Filled.ChevronLeft, contentDescription = "Previous Flowchart")
+                        Text("Prev", fontWeight = FontWeight.Bold)
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = animColorA.copy(alpha = 0.2f),
+                        border = BorderStroke(1.4.dp, Brush.horizontalGradient(listOf(animColorA, animColorB)))
+                    ) {
+                        Text(
+                            text = "Chart ${safeIndex + 1} / ${filteredCharts.size}",
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
                         )
                     }
-                    if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
+                    Button(
+                        onClick = { if (safeIndex < filteredCharts.lastIndex) currentIndex = safeIndex + 1 },
+                        enabled = safeIndex < filteredCharts.lastIndex,
+                        colors = ButtonDefaults.buttonColors(containerColor = SaffronGold, contentColor = Color(0xFF1A0918)),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("flowchart_next_btn")
+                    ) {
+                        Text("Next", fontWeight = FontWeight.ExtraBold)
+                        Icon(Icons.Filled.ChevronRight, contentDescription = "Next Flowchart")
+                    }
                 }
             }
-        } else {
-            items(filteredCharts, key = { it.id }) { chart ->
-                FlowchartWideListCard(
-                    item = chart,
-                    isSaved = chart.id in bookmarkedIds,
-                    isAdmin = isAdmin,
-                    onClick = { viewingChart = chart },
-                    onToggleSave = {
-                        bookmarkedIds = if (chart.id in bookmarkedIds) bookmarkedIds - chart.id else bookmarkedIds + chart.id
-                    },
-                    onEdit = { editingChart = chart }
-                )
+
+            // ONLY ONE Focused Continuously-Animated Flowchart Card
+            item {
+                AnimatedContent(
+                    targetState = focusedChart,
+                    transitionSpec = { fadeIn(tween(240)) togetherWith fadeOut(tween(180)) },
+                    label = "singleFlowchartTransition"
+                ) { chart ->
+                    FlowchartFocusedSingleCard(
+                        item = chart,
+                        isSaved = chart.id in bookmarkedIds,
+                        isAdmin = isAdmin,
+                        glowA = animColorA,
+                        glowB = animColorB,
+                        stepPulse = stepPulse,
+                        onOpenFullscreen = { viewingChart = chart },
+                        onToggleSave = {
+                            bookmarkedIds = if (chart.id in bookmarkedIds) bookmarkedIds - chart.id else bookmarkedIds + chart.id
+                        },
+                        onEdit = { editingChart = chart },
+                        onDelete = {
+                            onDeleteFlowchart(chart)
+                            if (safeIndex > 0) currentIndex = safeIndex - 1
+                        }
+                    )
+                }
             }
         }
     }
@@ -383,8 +470,23 @@ fun FlowchartsStudioScreen(
             isAdmin = isAdmin,
             hasPrev = idx > 0,
             hasNext = idx < filteredCharts.lastIndex,
-            onPrev = { if (idx > 0) viewingChart = filteredCharts[idx - 1] },
-            onNext = { if (idx < filteredCharts.lastIndex) viewingChart = filteredCharts[idx + 1] },
+            glowA = animColorA,
+            glowB = animColorB,
+            stepPulse = stepPulse,
+            onPrev = {
+                if (idx > 0) {
+                    val p = filteredCharts[idx - 1]
+                    viewingChart = p
+                    currentIndex = idx - 1
+                }
+            },
+            onNext = {
+                if (idx < filteredCharts.lastIndex) {
+                    val n = filteredCharts[idx + 1]
+                    viewingChart = n
+                    currentIndex = idx + 1
+                }
+            },
             onToggleSave = {
                 bookmarkedIds = if (active.id in bookmarkedIds) bookmarkedIds - active.id else bookmarkedIds + active.id
             },
@@ -396,19 +498,14 @@ fun FlowchartsStudioScreen(
         )
     }
 
-    // Admin Add / Edit Flowchart Dialog
+    // Admin Add / Edit Flowchart Dialog (Synced to Cloud Firestore across ALL phones!)
     if (showAddDialog || editingChart != null) {
         FlowchartEditorDialog(
             existing = editingChart,
             nextId = (allCharts.maxOfOrNull { it.id } ?: 156) + 1,
             onSave = { saved ->
-                if (editingChart != null) {
-                    editedMap = editedMap + (saved.id to saved)
-                    onShowToast("Flowchart ${saved.code} updated!")
-                } else {
-                    customItems = listOf(saved) + customItems
-                    onShowToast("New Flowchart ${saved.code} added!")
-                }
+                onSaveFlowchart(saved)
+                onShowToast("Flowchart ${saved.code} synced to Cloud!")
                 editingChart = null
                 showAddDialog = false
             },
@@ -421,236 +518,121 @@ fun FlowchartsStudioScreen(
 }
 
 @Composable
-private fun FlowchartPosterCard(
+private fun FlowchartFocusedSingleCard(
     item: FlowchartItem,
     isSaved: Boolean,
     isAdmin: Boolean,
-    onClick: () -> Unit,
+    glowA: Color,
+    glowB: Color,
+    stepPulse: Float,
+    onOpenFullscreen: () -> Unit,
     onToggleSave: () -> Unit,
     onEdit: () -> Unit,
-    modifier: Modifier = Modifier,
+    onDelete: () -> Unit,
 ) {
     val (c1, c2) = FLOW_PALETTES[item.paletteIndex.mod(FLOW_PALETTES.size)]
 
     Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(24.dp),
         color = Color.Transparent,
-        border = BorderStroke(1.dp, c2.copy(alpha = 0.55f)),
-        shadowElevation = 4.dp,
-        modifier = modifier
-            .bounceClick(onClick = onClick)
-            .testTag("flowchart_card_${item.id}")
+        border = BorderStroke(2.2.dp, Brush.linearGradient(listOf(glowA, glowB, c2))),
+        shadowElevation = 6.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .bounceClick(onClick = onOpenFullscreen)
+            .testTag("flowchart_single_${item.id}")
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Brush.linearGradient(listOf(c1, c2.copy(alpha = 0.90f), Color(0xFF0F172A))))
-                .padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(7.dp)
+                .background(Brush.linearGradient(listOf(c1, Color(0xFF0F172A), c2.copy(alpha = 0.78f))))
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Top badge row
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Surface(shape = RoundedCornerShape(50), color = Color.White.copy(alpha = 0.24f)) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Surface(shape = RoundedCornerShape(50), color = Color.White.copy(alpha = 0.24f)) {
+                            Text(
+                                item.code,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                        Surface(shape = RoundedCornerShape(50), color = WarmGold.copy(alpha = 0.28f)) {
+                            Text(
+                                "${item.category} • ${item.examTag}",
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = WarmGold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
                     Text(
-                        text = "${item.code} • ${item.examTag}",
-                        fontSize = 9.5.sp,
+                        item.title,
+                        fontFamily = DevanagariFontFamily,
                         fontWeight = FontWeight.ExtraBold,
-                        color = Color.White,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        fontSize = 18.sp,
+                        lineHeight = 23.sp,
+                        color = Color.White
                     )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (isAdmin) {
-                        Icon(
-                            Icons.Filled.Edit,
-                            contentDescription = "Edit Flowchart",
-                            tint = WarmGold,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .size(18.dp)
-                                .clickable(onClick = onEdit)
-                        )
-                    }
-                    Icon(
-                        if (isSaved) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
-                        contentDescription = "Bookmark",
-                        tint = if (isSaved) WarmGold else Color.White,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .size(18.dp)
-                            .clickable(onClick = onToggleSave)
-                    )
-                }
-            }
-
-            // Title
-            Text(
-                text = item.title,
-                fontFamily = DevanagariFontFamily,
-                fontWeight = FontWeight.ExtraBold,
-                fontSize = 13.sp,
-                lineHeight = 16.sp,
-                color = Color.White,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-
-            // Mini visual flowchart diagram
-            MiniFlowDiagram(rootNode = item.rootNode, steps = item.steps.take(3), accent = c2)
-
-            // Short Note chip
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = Color.Black.copy(alpha = 0.34f),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = item.shortNote,
-                    fontFamily = DevanagariFontFamily,
-                    fontSize = 10.sp,
-                    lineHeight = 13.5.sp,
-                    color = Color.White.copy(alpha = 0.92f),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(6.dp)
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun FlowchartWideListCard(
-    item: FlowchartItem,
-    isSaved: Boolean,
-    isAdmin: Boolean,
-    onClick: () -> Unit,
-    onToggleSave: () -> Unit,
-    onEdit: () -> Unit,
-) {
-    val (c1, c2) = FLOW_PALETTES[item.paletteIndex.mod(FLOW_PALETTES.size)]
-
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = Color.Transparent,
-        border = BorderStroke(1.dp, c2.copy(alpha = 0.5f)),
-        modifier = Modifier
-            .fillMaxWidth()
-            .bounceClick(onClick = onClick)
-            .testTag("flowchart_wide_${item.id}")
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(Brush.linearGradient(listOf(c1, Color(0xFF0F172A), c2.copy(alpha = 0.72f))))
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Surface(shape = RoundedCornerShape(50), color = Color.White.copy(alpha = 0.22f)) {
-                            Text(item.code, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = Color.White, modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp))
+                        IconButton(onClick = onEdit, modifier = Modifier.testTag("flowchart_edit_btn")) {
+                            Icon(Icons.Filled.Edit, contentDescription = "Edit Flowchart", tint = WarmGold)
                         }
-                        Surface(shape = RoundedCornerShape(50), color = WarmGold.copy(alpha = 0.28f)) {
-                            Text("${item.category} • ${item.examTag}", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = WarmGold, modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp))
-                        }
-                    }
-                    Text(item.title, fontFamily = DevanagariFontFamily, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = Color.White)
-                }
-                Row {
-                    if (isAdmin) {
-                        IconButton(onClick = onEdit) {
-                            Icon(Icons.Filled.Edit, contentDescription = "Edit", tint = WarmGold)
+                        IconButton(onClick = onDelete, modifier = Modifier.testTag("flowchart_delete_btn")) {
+                            Icon(Icons.Filled.DeleteOutline, contentDescription = "Delete Flowchart", tint = RoseAlert)
                         }
                     }
                     IconButton(onClick = onToggleSave) {
                         Icon(
                             if (isSaved) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
-                            contentDescription = "Save",
+                            contentDescription = "Save Flowchart",
                             tint = if (isSaved) WarmGold else Color.White
                         )
                     }
-                }
-            }
-
-            FullFlowDiagram(rootNode = item.rootNode, steps = item.steps, accent = c2)
-
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = Color.Black.copy(alpha = 0.36f),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(item.shortNote, fontFamily = DevanagariFontFamily, fontSize = 12.sp, color = Color.White, lineHeight = 17.sp)
-                    Text("💡 Trick: ${item.memoryTrick}", fontFamily = DevanagariFontFamily, fontSize = 11.sp, color = WarmGold, fontWeight = FontWeight.Bold)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun MiniFlowDiagram(rootNode: String, steps: List<String>, accent: Color) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color.White.copy(alpha = 0.12f))
-            .padding(6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Surface(
-            shape = RoundedCornerShape(8.dp),
-            color = Color.White,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(
-                text = rootNode,
-                fontFamily = DevanagariFontFamily,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = Color(0xFF0F172A),
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
-            )
-        }
-        steps.forEachIndexed { idx, step ->
-            DownArrowConnector(color = accent, heightDp = 10)
-            Surface(
-                shape = RoundedCornerShape(7.dp),
-                color = Color.Black.copy(alpha = 0.32f),
-                border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.35f)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    Box(
-                        modifier = Modifier.size(14.dp).clip(CircleShape).background(accent),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text("${idx + 1}", fontSize = 8.5.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF0F172A))
+                    IconButton(onClick = onOpenFullscreen) {
+                        Icon(Icons.Filled.OpenInFull, contentDescription = "Fullscreen View", tint = glowB)
                     }
+                }
+            }
+
+            FullFlowDiagram(
+                rootNode = item.rootNode,
+                steps = item.steps,
+                accent = glowB,
+                stepPulse = stepPulse
+            )
+
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = Color.Black.copy(alpha = 0.42f),
+                border = BorderStroke(1.dp, glowA.copy(alpha = 0.45f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Text(
-                        text = step,
+                        text = item.shortNote,
                         fontFamily = DevanagariFontFamily,
-                        fontSize = 9.5.sp,
+                        fontSize = 12.5.sp,
                         color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        lineHeight = 18.sp
+                    )
+                    Text(
+                        text = "💡 Trick: ${item.memoryTrick}",
+                        fontFamily = DevanagariFontFamily,
+                        fontSize = 12.sp,
+                        color = WarmGold,
+                        fontWeight = FontWeight.Bold
                     )
                 }
             }
@@ -659,13 +641,18 @@ private fun MiniFlowDiagram(rootNode: String, steps: List<String>, accent: Color
 }
 
 @Composable
-private fun FullFlowDiagram(rootNode: String, steps: List<String>, accent: Color) {
+private fun FullFlowDiagram(
+    rootNode: String,
+    steps: List<String>,
+    accent: Color,
+    stepPulse: Float = 1f
+) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(Color.White.copy(alpha = 0.12f))
-            .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
+            .border(1.2.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
             .padding(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -686,10 +673,10 @@ private fun FullFlowDiagram(rootNode: String, steps: List<String>, accent: Color
             )
         }
         steps.forEachIndexed { idx, step ->
-            DownArrowConnector(color = WarmGold, heightDp = 16)
+            DownArrowConnector(color = accent, heightDp = 16)
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = Color(0xFF0F172A).copy(alpha = 0.72f),
+                color = Color(0xFF0F172A).copy(alpha = 0.78f),
                 border = BorderStroke(1.2.dp, accent.copy(alpha = 0.85f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -699,7 +686,14 @@ private fun FullFlowDiagram(rootNode: String, steps: List<String>, accent: Color
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Box(
-                        modifier = Modifier.size(24.dp).clip(CircleShape).background(accent),
+                        modifier = Modifier
+                            .size(24.dp)
+                            .graphicsLayer {
+                                scaleX = stepPulse
+                                scaleY = stepPulse
+                            }
+                            .clip(CircleShape)
+                            .background(accent),
                         contentAlignment = Alignment.Center
                     ) {
                         Text("${idx + 1}", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF0F172A))
@@ -749,6 +743,9 @@ private fun FlowchartFullscreenDialog(
     isAdmin: Boolean,
     hasPrev: Boolean,
     hasNext: Boolean,
+    glowA: Color,
+    glowB: Color,
+    stepPulse: Float,
     onPrev: () -> Unit,
     onNext: () -> Unit,
     onToggleSave: () -> Unit,
@@ -767,7 +764,7 @@ private fun FlowchartFullscreenDialog(
                 .windowInsetsPadding(WindowInsets.safeDrawing),
             shape = RoundedCornerShape(24.dp),
             color = Color.Transparent,
-            border = BorderStroke(1.5.dp, WarmGold.copy(alpha = 0.65f))
+            border = BorderStroke(2.dp, Brush.linearGradient(listOf(glowA, glowB)))
         ) {
             Column(
                 modifier = Modifier
@@ -824,7 +821,7 @@ private fun FlowchartFullscreenDialog(
                         lineHeight = 26.sp
                     )
 
-                    FullFlowDiagram(rootNode = item.rootNode, steps = item.steps, accent = c2)
+                    FullFlowDiagram(rootNode = item.rootNode, steps = item.steps, accent = glowB, stepPulse = stepPulse)
 
                     Surface(
                         shape = RoundedCornerShape(16.dp),
@@ -904,7 +901,7 @@ private fun FlowchartEditorDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (existing == null) "➕ Add New Flowchart" else "✏️ Edit ${existing.code}") },
+        title = { Text(if (existing == null) "➕ Add New Flowchart (Cloud)" else "✏️ Edit ${existing.code} (All Phones)") },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -943,7 +940,7 @@ private fun FlowchartEditorDialog(
                         )
                     )
                 }
-            ) { Text("Save Chart") }
+            ) { Text("Save to Cloud") }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel") }

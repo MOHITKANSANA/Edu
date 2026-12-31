@@ -77,7 +77,7 @@ fun MainsEvaluationScreen(
     }
 
     val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bmp ->
-        if (bmp != null) answerBitmap = bmp
+        if (bmp != null) answerBitmap = scaleMainsBitmap(bmp, 1280)
     }
 
     val camPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
@@ -88,7 +88,7 @@ fun MainsEvaluationScreen(
     val galleryLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
             runCatching {
-                answerBitmap = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val decoded = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                     ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, _, _ ->
                         decoder.isMutableRequired = false
                         decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
@@ -97,6 +97,7 @@ fun MainsEvaluationScreen(
                     @Suppress("DEPRECATION")
                     MediaStore.Images.Media.getBitmap(context.contentResolver, uri)
                 }
+                answerBitmap = scaleMainsBitmap(decoded, 1280)
             }
         }
     }
@@ -125,7 +126,7 @@ fun MainsEvaluationScreen(
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text("RAS Mains Red-Pen Checker", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
-                Text("Gemini checks your copy with Red Pen & syncs Scorecard!", color = WarmGold, fontSize = 11.sp)
+                Text("Smart AI checks your copy with Red Pen & syncs Scorecard!", color = WarmGold, fontSize = 11.sp)
             }
             Surface(shape = RoundedCornerShape(50), color = Color.Black.copy(alpha = 0.28f)) {
                 Text(
@@ -149,7 +150,7 @@ fun MainsEvaluationScreen(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
                 modifier = Modifier.weight(1f)
             ) {
-                // Step 1: Optional Gemini RAS Paper Generator
+                // Step 1: Optional Smart AI RAS Paper Generator
                 item {
                     GlassCard(cornerRadius = 18.dp, borderColor = SaffronGold.copy(alpha = 0.55f), modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -273,7 +274,7 @@ fun MainsEvaluationScreen(
                                 if (evalState is MainsEvalUiState.Loading) {
                                     CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.5.dp, color = Color.White)
                                     Spacer(modifier = Modifier.width(10.dp))
-                                    Text("Checking with Gemini Red Pen...", color = Color.White, fontWeight = FontWeight.Bold)
+                                    Text("Checking with Smart AI Red Pen...", color = Color.White, fontWeight = FontWeight.Bold)
                                 } else {
                                     Icon(Icons.Filled.Edit, contentDescription = null, tint = Color.White)
                                     Spacer(modifier = Modifier.width(8.dp))
@@ -432,4 +433,18 @@ fun ScorecardSlideCard(card: MainsScorecardEntity, timestamp: String) {
             Text(card.overallRemark, fontFamily = DevanagariFontFamily, color = Color.White.copy(alpha = 0.92f), fontSize = 12.sp)
         }
     }
+}
+
+private fun scaleMainsBitmap(src: Bitmap, maxDim: Int): Bitmap {
+    val soft = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && src.config == Bitmap.Config.HARDWARE) {
+        src.copy(Bitmap.Config.ARGB_8888, false)
+    } else src
+    val w = soft.width
+    val h = soft.height
+    val longest = maxOf(w, h)
+    if (longest <= maxDim || w <= 0 || h <= 0) return soft
+    val ratio = maxDim.toFloat() / longest.toFloat()
+    val nw = (w * ratio).toInt().coerceAtLeast(1)
+    val nh = (h * ratio).toInt().coerceAtLeast(1)
+    return Bitmap.createScaledBitmap(soft, nw, nh, true)
 }
