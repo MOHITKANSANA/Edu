@@ -3,8 +3,12 @@ package com.example.ui.screens
 import androidx.compose.animation.animateColor
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.pager.HorizontalPager
@@ -21,9 +25,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -55,11 +63,15 @@ import com.example.viewmodel.ExamOption
 import com.example.viewmodel.MainTab
 import com.example.viewmodel.ToolDestination
 import kotlinx.coroutines.delay
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 import org.json.JSONObject
 
 @Composable
 fun HomeDashboardScreen(
     userName: String,
+    userDistrict: String = "",
     userPhotoUrl: String? = null,
     cloudSyncLabel: String = "Cloud Synced",
     activeExam: ExamOption,
@@ -77,6 +89,7 @@ fun HomeDashboardScreen(
     homeConfig: CloudHomeConfig? = null,
     onSaveHomeConfig: (String, String, String, String, String, String, String) -> Unit = { _, _, _, _, _, _, _ -> },
     onOpenDrawer: () -> Unit = {},
+    onOpenProfileEdit: () -> Unit = {},
     onSwitchExam: () -> Unit,
     onCycleTheme: () -> Unit,
     onOpenNotifications: () -> Unit,
@@ -96,47 +109,67 @@ fun HomeDashboardScreen(
     onOpenFlowcharts: () -> Unit = {}
 ) {
     val ext = LocalSuperEduColors.current
-    val previewAvatar = if (LocalInspectionMode.current) painterResource(R.drawable.img_student_avatar) else null
     var showEditHomeDialog by remember { mutableStateOf(false) }
 
-    // Continuous infinite colorful animations across the Home Screen
-    val homeInfinite = rememberInfiniteTransition(label = "homeRainbow")
+    // Continuous infinite multi-color animations across Deep Black Home Screen
+    val homeInfinite = rememberInfiniteTransition(label = "homeColorfulAurora")
     val glowColor1 by homeInfinite.animateColor(
-        initialValue = SaffronGold,
+        initialValue = DarkOrangeGlow,
         targetValue = MagentaPulse,
-        animationSpec = infiniteRepeatable(tween(2800, easing = LinearEasing), RepeatMode.Reverse),
+        animationSpec = infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Reverse),
         label = "glow1"
     )
     val glowColor2 by homeInfinite.animateColor(
-        initialValue = ElectricCyan,
+        initialValue = SkyBlueGlow,
         targetValue = EmeraldNeon,
-        animationSpec = infiniteRepeatable(tween(2800, easing = LinearEasing), RepeatMode.Reverse),
+        animationSpec = infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Reverse),
         label = "glow2"
     )
     val glowColor3 by homeInfinite.animateColor(
         initialValue = CyberViolet,
-        targetValue = AmberFire,
-        animationSpec = infiniteRepeatable(tween(3400, easing = LinearEasing), RepeatMode.Reverse),
+        targetValue = SaffronGold,
+        animationSpec = infiniteRepeatable(tween(3000, easing = LinearEasing), RepeatMode.Reverse),
         label = "glow3"
+    )
+    val glowColor4 by homeInfinite.animateColor(
+        initialValue = EmeraldNeon,
+        targetValue = WarmGold,
+        animationSpec = infiniteRepeatable(tween(2800, easing = LinearEasing), RepeatMode.Reverse),
+        label = "glow4"
+    )
+    val bgWavePhase by homeInfinite.animateFloat(
+        initialValue = 0f,
+        targetValue = (2.0 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(tween(6000, easing = LinearEasing), RepeatMode.Restart),
+        label = "homeBgWave"
+    )
+    val sparkPhase by homeInfinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(3800, easing = LinearEasing), RepeatMode.Restart),
+        label = "homeSparkPhase"
     )
     val badgePulse by homeInfinite.animateFloat(
         initialValue = 0.96f,
-        targetValue = 1.04f,
-        animationSpec = infiniteRepeatable(tween(1500, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        targetValue = 1.05f,
+        animationSpec = infiniteRepeatable(tween(1450, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "badgePulse"
     )
     val shimmerSweep by homeInfinite.animateFloat(
         initialValue = -220f,
-        targetValue = 680f,
-        animationSpec = infiniteRepeatable(tween(3200, easing = LinearEasing), RepeatMode.Restart),
+        targetValue = 720f,
+        animationSpec = infiniteRepeatable(tween(2800, easing = LinearEasing), RepeatMode.Restart),
         label = "homeShimmerSweep"
     )
     val floatWave by homeInfinite.animateFloat(
-        initialValue = -2.5f,
-        targetValue = 2.5f,
-        animationSpec = infiniteRepeatable(tween(1900, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        initialValue = -3f,
+        targetValue = 3f,
+        animationSpec = infiniteRepeatable(tween(1800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "homeFloatWave"
     )
+
+    val homeDarkCardBg = Color(0xCC0C111E)
+    val homeMutedText = Color(0xFF94A3B8)
 
     val tileOverrides = remember(homeConfig?.tileOverridesJson) {
         runCatching { JSONObject(homeConfig?.tileOverridesJson?.ifBlank { "{}" } ?: "{}") }
@@ -144,25 +177,130 @@ fun HomeDashboardScreen(
     }
     fun tileTitle(idx: Int, default: String) = tileOverrides.optString("t${idx}_title").takeIf { it.isNotBlank() } ?: default
     fun tileSub(idx: Int, default: String) = tileOverrides.optString("t${idx}_sub").takeIf { it.isNotBlank() } ?: default
+    fun tileIcon(idx: Int, defaultKey: String): ImageVector {
+        val key = tileOverrides.optString("t${idx}_icon").ifBlank { defaultKey }
+        return resolveHomeIcon(key, resolveHomeIcon(defaultKey, Icons.Filled.AutoAwesome))
+    }
+    fun tileColors(idx: Int): Pair<Color, Color> {
+        val cIdx = tileOverrides.optInt("t${idx}_color", idx)
+        return HOME_COLOR_THEMES[cIdx.mod(HOME_COLOR_THEMES.size)]
+    }
 
+    val headerIcon = resolveHomeIcon(tileOverrides.optString("header_icon"), Icons.Filled.School)
+    val hubIcon = resolveHomeIcon(tileOverrides.optString("hub_icon"), Icons.Filled.AutoAwesome)
+    val annIcon = resolveHomeIcon(tileOverrides.optString("ann_icon"), Icons.Filled.Campaign)
+
+    val greetingPrefixText = tileOverrides.optString("greeting_prefix").takeIf { it.isNotBlank() } ?: "नमस्ते"
     val heroBadgeText = homeConfig?.heroBadge?.takeIf { it.isNotBlank() } ?: "SUPER RAS • राजस्थान दर्शन"
     val heroSubtitleText = homeConfig?.heroSubtitle?.takeIf { it.isNotBlank() } ?: "Keep going!"
     val hubTitleText = homeConfig?.hubTitle?.takeIf { it.isNotBlank() } ?: "Super Hub"
     val hubSubtitleText = homeConfig?.hubSubtitle?.takeIf { it.isNotBlank() } ?: "10 Power Tools"
     val announcementText = homeConfig?.announcement.orEmpty().trim()
 
-    LazyColumn(
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 168.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .background(PitchBlackCanvas)
     ) {
-        // Animated Rainbow Border Top Header
+        // Always-On Colorful Animated Multi-Aurora & Spark Backdrop
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+
+            val orb1Center = Offset(
+                w * (0.18f + 0.16f * cos(bgWavePhase)),
+                h * (0.16f + 0.07f * sin(bgWavePhase * 0.85f))
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(glowColor1.copy(alpha = 0.28f), Color.Transparent),
+                    center = orb1Center,
+                    radius = w * 0.74f
+                ),
+                radius = w * 0.74f,
+                center = orb1Center
+            )
+
+            val orb2Center = Offset(
+                w * (0.82f - 0.15f * sin(bgWavePhase)),
+                h * (0.48f + 0.12f * cos(bgWavePhase))
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(glowColor2.copy(alpha = 0.24f), Color.Transparent),
+                    center = orb2Center,
+                    radius = w * 0.76f
+                ),
+                radius = w * 0.76f,
+                center = orb2Center
+            )
+
+            val orb3Center = Offset(
+                w * (0.50f + 0.20f * cos(bgWavePhase * 1.25f)),
+                h * (0.84f - 0.06f * sin(bgWavePhase))
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(glowColor3.copy(alpha = 0.24f), Color.Transparent),
+                    center = orb3Center,
+                    radius = w * 0.68f
+                ),
+                radius = w * 0.68f,
+                center = orb3Center
+            )
+
+            // Triple flowing rainbow sine ribbons across black home canvas
+            val ribbonColors = listOf(
+                glowColor1.copy(alpha = 0.18f),
+                glowColor2.copy(alpha = 0.16f),
+                glowColor3.copy(alpha = 0.16f)
+            )
+            val ribbonAnchors = listOf(0.24f, 0.54f, 0.80f)
+            for (ribbon in 0 until 3) {
+                val baseY = h * ribbonAnchors[ribbon]
+                val col = ribbonColors[ribbon]
+                val path = Path().apply { moveTo(0f, baseY) }
+                var x = 0f
+                while (x <= w + 28f) {
+                    val norm = x / w.coerceAtLeast(1f)
+                    val y = baseY + sin(norm * 4.4f + bgWavePhase + ribbon * 2.1f) * 30.dp.toPx()
+                    path.lineTo(x, y)
+                    x += 28f
+                }
+                drawPath(
+                    path = path,
+                    brush = Brush.horizontalGradient(listOf(Color.Transparent, col, Color.Transparent)),
+                    style = Stroke(width = 18.dp.toPx())
+                )
+            }
+
+            // Rising multi-color neon sparks across black canvas
+            val sparkPalette = listOf(DarkOrangeGlow, SkyBlueGlow, MagentaPulse, EmeraldNeon, SaffronGold, CyberViolet)
+            for (i in 0 until 14) {
+                val phase = (sparkPhase + i * 0.085f) % 1f
+                val x = w * (0.05f + (i * 0.072f) % 0.90f) + sin(phase * PI * 2.0 + i).toFloat() * 14f
+                val y = h * (0.96f - phase * 0.92f)
+                val twinkle = sin(phase * PI).toFloat().coerceIn(0f, 1f)
+                val col = sparkPalette[i % sparkPalette.size]
+                drawRoundRect(
+                    color = col.copy(alpha = 0.65f * twinkle),
+                    topLeft = Offset(x, y),
+                    size = Size(3.2.dp.toPx(), 8.dp.toPx()),
+                    cornerRadius = CornerRadius(5f, 5f)
+                )
+            }
+        }
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 168.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+        // Animated Dark Orange + Sky Blue Top Header on Pure Black Stage
         item {
             Surface(
                 shape = RoundedCornerShape(22.dp),
-                color = ext.glassCardBg,
+                color = homeDarkCardBg,
                 border = BorderStroke(1.8.dp, Brush.linearGradient(listOf(glowColor1, glowColor2, glowColor3))),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -182,48 +320,59 @@ fun HomeDashboardScreen(
                             Icon(
                                 Icons.Filled.Menu,
                                 contentDescription = "Open Sidebar Menu",
-                                tint = MaterialTheme.colorScheme.onBackground,
+                                tint = Color.White,
                                 modifier = Modifier.size(24.dp)
                             )
                         }
                         Box(
                             modifier = Modifier
-                                .size(42.dp)
+                                .minimumInteractiveComponentSize()
+                                .size(44.dp)
                                 .graphicsLayer {
                                     scaleX = badgePulse
                                     scaleY = badgePulse
                                 }
                                 .clip(CircleShape)
                                 .border(2.2.dp, Brush.linearGradient(listOf(glowColor1, glowColor2)), CircleShape)
-                                .bounceClick(onClick = onOpenDrawer)
+                                .bounceClick(onClick = onOpenProfileEdit)
                                 .testTag("student_avatar_button")
                         ) {
-                            val context = LocalContext.current
-                            val avatarData = userPhotoUrl?.takeIf { it.isNotBlank() } ?: R.drawable.img_student_avatar
-                            AsyncImage(
-                                model = remember(avatarData) {
-                                    ImageRequest.Builder(context)
-                                        .data(avatarData)
-                                        .crossfade(true)
-                                        .build()
-                                },
-                                contentDescription = "Student Profile",
-                                placeholder = previewAvatar ?: painterResource(R.drawable.img_student_avatar),
-                                error = painterResource(R.drawable.img_student_avatar),
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
+                            val photoModel = userPhotoUrl?.takeIf { it.isNotBlank() }
+                            if (photoModel != null) {
+                                SmartImage(
+                                    model = photoModel,
+                                    contentDescription = "Edit Student Profile",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                Image(
+                                    painter = painterResource(R.drawable.img_student_avatar),
+                                    contentDescription = "Edit Student Profile",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
                         }
-                        Column {
+                        Column(modifier = Modifier.bounceClick(onClick = onOpenProfileEdit)) {
                             Text(
-                                text = "नमस्ते, ${userName.ifBlank { "Student" }}!",
+                                text = "$greetingPrefixText, ${userName.ifBlank { "Student" }}!",
                                 fontFamily = DevanagariFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 15.sp,
-                                color = MaterialTheme.colorScheme.onBackground,
+                                color = Color.White,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            if (userDistrict.isNotBlank()) {
+                                Text(
+                                    text = "📍 $userDistrict • Tap to Edit Profile",
+                                    fontSize = 10.sp,
+                                    color = SkyBlueGlow,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -241,8 +390,14 @@ fun HomeDashboardScreen(
                                     Row(
                                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
+                                        Icon(
+                                            headerIcon,
+                                            contentDescription = null,
+                                            tint = WarmGold,
+                                            modifier = Modifier.size(12.dp)
+                                        )
                                         val pillLabel = if (selectedExams.size > 1) {
                                             "${activeExam.shortBadge} +${selectedExams.size - 1} ▾"
                                         } else {
@@ -251,7 +406,7 @@ fun HomeDashboardScreen(
                                         Text(
                                             text = pillLabel,
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = if (ext.isDark) WarmGold else Color(activeExam.colorEnd),
+                                            color = WarmGold,
                                             fontWeight = FontWeight.Bold
                                         )
                                     }
@@ -315,7 +470,7 @@ fun HomeDashboardScreen(
                                 Icon(
                                     Icons.Outlined.Notifications,
                                     contentDescription = "Notifications",
-                                    tint = MaterialTheme.colorScheme.onBackground,
+                                    tint = Color.White,
                                     modifier = Modifier.size(22.dp)
                                 )
                             }
@@ -329,7 +484,7 @@ fun HomeDashboardScreen(
                             Icon(
                                 icon,
                                 contentDescription = "Toggle Theme (${themeMode.label})",
-                                tint = SaffronGold,
+                                tint = DarkOrangeGlow,
                                 modifier = Modifier.size(22.dp)
                             )
                         }
@@ -343,7 +498,7 @@ fun HomeDashboardScreen(
             item {
                 Surface(
                     shape = RoundedCornerShape(18.dp),
-                    color = Color.Transparent,
+                    color = homeDarkCardBg,
                     border = BorderStroke(1.6.dp, Brush.horizontalGradient(listOf(glowColor2, glowColor1, glowColor3))),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -356,7 +511,7 @@ fun HomeDashboardScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Icon(
-                            Icons.Filled.Campaign,
+                            annIcon,
                             contentDescription = "Announcement",
                             tint = glowColor1,
                             modifier = Modifier
@@ -373,7 +528,7 @@ fun HomeDashboardScreen(
                                     fontFamily = DevanagariFontFamily,
                                     fontWeight = FontWeight.ExtraBold,
                                     fontSize = 13.5.sp,
-                                    color = MaterialTheme.colorScheme.onBackground
+                                    color = Color.White
                                 )
                             }
                             if (announcementText.isNotBlank()) {
@@ -394,7 +549,7 @@ fun HomeDashboardScreen(
         item {
             Surface(
                 shape = RoundedCornerShape(20.dp),
-                color = ext.glassCardBg,
+                color = homeDarkCardBg,
                 border = BorderStroke(1.6.dp, Brush.linearGradient(listOf(glowColor2, glowColor1, glowColor3))),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -424,9 +579,10 @@ fun HomeDashboardScreen(
                             Text(
                                 text = "Day ${stats.streakDays} Streak",
                                 style = MaterialTheme.typography.titleSmall,
+                                color = Color.White,
                                 fontWeight = FontWeight.Bold
                             )
-                            Text(heroSubtitleText, style = MaterialTheme.typography.labelSmall, color = ext.subtleText, maxLines = 1)
+                            Text(heroSubtitleText, style = MaterialTheme.typography.labelSmall, color = homeMutedText, maxLines = 1)
                         }
                     }
 
@@ -437,9 +593,10 @@ fun HomeDashboardScreen(
                             Text(
                                 text = "${stats.todayMinutes}/${stats.dailyGoalMinutes}m",
                                 style = MaterialTheme.typography.titleSmall,
+                                color = Color.White,
                                 fontWeight = FontWeight.Bold
                             )
-                            Text("Daily Goal", style = MaterialTheme.typography.labelSmall, color = ext.subtleText)
+                            Text("Daily Goal", style = MaterialTheme.typography.labelSmall, color = homeMutedText)
                         }
                     }
 
@@ -463,7 +620,7 @@ fun HomeDashboardScreen(
                                 text = "+${stats.xpPoints} XP",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = if (ext.isDark) WarmGold else Color(0xFFB45309)
+                                color = WarmGold
                             )
                         }
                     }
@@ -491,11 +648,24 @@ fun HomeDashboardScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = hubTitleText,
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(
+                        hubIcon,
+                        contentDescription = null,
+                        tint = glowColor1,
+                        modifier = Modifier
+                            .size(22.dp)
+                            .graphicsLayer {
+                                scaleX = badgePulse
+                                scaleY = badgePulse
+                            }
+                    )
+                    Text(
+                        text = hubTitleText,
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = Color.White
+                    )
+                }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         text = hubSubtitleText,
@@ -518,31 +688,51 @@ fun HomeDashboardScreen(
             }
         }
 
-        // 2-Column Continuously Animated Colorful Bento Grid (All 10 tiles customizable by Admin!)
+        // 2-Column Continuously Animated Colorful Bento Grid (All 10 tiles: Title, Subtitle, Icon & Colors customizable by Admin across ALL phones!)
         item {
+            val (c0a, c0b) = tileColors(0)
+            val (c1a, c1b) = tileColors(1)
+            val (c2a, c2b) = tileColors(2)
+            val (c3a, c3b) = tileColors(3)
+            val (c4a, c4b) = tileColors(4)
+            val (c5a, c5b) = tileColors(5)
+            val (c6a, c6b) = tileColors(6)
+            val (c7a, c7b) = tileColors(7)
+            val (c8a, c8b) = tileColors(8)
+            val (c9a, c9b) = tileColors(9)
             val tiles = listOf(
-                BentoTile(tileTitle(0, "My Courses"), tileSub(0, "Enroll Once • Study Forever"), Icons.Filled.PlayCircleFilled, RoyalBlue, DeepIndigo) { onNavigateTab(MainTab.BATCHES) },
-                BentoTile(tileTitle(1, "Test Series"), tileSub(1, "Live Mocks • Instant Rank"), Icons.Filled.Quiz, Color(0xFF7C3AED), Color(0xFFEC4899)) { onNavigateTab(MainTab.TESTS) },
-                BentoTile(tileTitle(2, "Daily Current Affairs"), tileSub(2, "Rajasthan • National • Saved"), Icons.Filled.Newspaper, Color(0xFF0284C7), Color(0xFF0D9488)) { onOpenCurrentAffairs() },
-                BentoTile(tileTitle(3, "Digital E-Library"), tileSub(3, "PDFs • Audio • Mind Maps"), Icons.Filled.MenuBook, EmeraldNeon, TealGlow) { onNavigateTab(MainTab.LIBRARY) },
-                BentoTile(tileTitle(4, "AI Copy Checker"), tileSub(4, "Red-Pen Mains Marks"), Icons.Filled.EditNote, Color(0xFFDC2626), Color(0xFF9D174D)) { onOpenMainsEval() },
-                BentoTile(tileTitle(5, "AI Trick Maker"), tileSub(5, "Hindi Memory Tricks"), Icons.Filled.Psychology, CyberViolet, MagentaPulse) { onNavigateTool(ToolDestination.TRICK_MAKER) },
-                BentoTile(tileTitle(6, "156 Flowcharts"), tileSub(6, "One-by-One Animated Notes"), Icons.Filled.AccountTree, SaffronGold, AmberFire) { onOpenFlowcharts() },
-                BentoTile(tileTitle(7, "Pink OMR Studio"), tileSub(7, "Ink-pen Bubble Sheet"), Icons.Filled.GridOn, AmberFire, GradientOrangeRed) { onOpenOmr() },
-                BentoTile(tileTitle(8, "AI Test Generator"), tileSub(8, "Smart AI MCQs"), Icons.Filled.AutoAwesome, RoyalBlueLight, CyberViolet) { onNavigateTool(ToolDestination.AI_TEST_GEN) },
-                BentoTile(tileTitle(9, "1v1 Battle & Drills"), tileSub(9, "25–50 AI Qs • 30s Real-Time"), Icons.Filled.Bolt, TealGlow, EmeraldDark) { onNavigateTool(ToolDestination.CHALLENGER) }
+                BentoTile(tileTitle(0, "My Courses"), tileSub(0, "Enroll Once • Study Forever"), tileIcon(0, "play"), c0a, c0b) { onNavigateTab(MainTab.BATCHES) },
+                BentoTile(tileTitle(1, "Test Series"), tileSub(1, "Live Mocks • Instant Rank"), tileIcon(1, "quiz"), c1a, c1b) { onNavigateTab(MainTab.TESTS) },
+                BentoTile(tileTitle(2, "Daily Current Affairs"), tileSub(2, "Rajasthan • National • Saved"), tileIcon(2, "news"), c2a, c2b) { onOpenCurrentAffairs() },
+                BentoTile(tileTitle(3, "Digital E-Library"), tileSub(3, "PDFs • Audio • Mind Maps"), tileIcon(3, "book"), c3a, c3b) { onNavigateTab(MainTab.LIBRARY) },
+                BentoTile(tileTitle(4, "AI Copy Checker"), tileSub(4, "Red-Pen Mains Marks"), tileIcon(4, "edit_note"), c4a, c4b) { onOpenMainsEval() },
+                BentoTile(tileTitle(5, "AI Trick Maker"), tileSub(5, "Hindi Memory Tricks"), tileIcon(5, "brain"), c5a, c5b) { onNavigateTool(ToolDestination.TRICK_MAKER) },
+                BentoTile(tileTitle(6, "156 Flowcharts"), tileSub(6, "One-by-One Animated Notes"), tileIcon(6, "tree"), c6a, c6b) { onOpenFlowcharts() },
+                BentoTile(tileTitle(7, "Pink OMR Studio"), tileSub(7, "Ink-pen Bubble Sheet"), tileIcon(7, "grid"), c7a, c7b) { onOpenOmr() },
+                BentoTile(tileTitle(8, "AI Test Generator"), tileSub(8, "Smart AI MCQs"), tileIcon(8, "spark"), c8a, c8b) { onNavigateTool(ToolDestination.AI_TEST_GEN) },
+                BentoTile(tileTitle(9, "1v1 Battle & Drills"), tileSub(9, "25–50 AI Qs • 30s Real-Time"), tileIcon(9, "bolt"), c9a, c9b) { onNavigateTool(ToolDestination.CHALLENGER) }
             )
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 tiles.chunked(2).forEachIndexed { rowIdx, pair ->
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         pair.forEachIndexed { colIdx, tile ->
-                            val shift = (rowIdx * 2 + colIdx) % 2 == 0
+                            val shift = (rowIdx * 2 + colIdx) % 3
+                            val cardGlowA = when (shift) {
+                                0 -> glowColor1
+                                1 -> glowColor2
+                                else -> glowColor3
+                            }
+                            val cardGlowB = when (shift) {
+                                0 -> glowColor2
+                                1 -> glowColor4
+                                else -> glowColor1
+                            }
                             BentoCard(
                                 tile = tile,
-                                glowA = if (shift) glowColor1 else glowColor2,
-                                glowB = if (shift) glowColor2 else glowColor3,
+                                glowA = cardGlowA,
+                                glowB = cardGlowB,
                                 iconPulse = badgePulse,
-                                iconFloatY = if (shift) floatWave else -floatWave,
+                                iconFloatY = if ((rowIdx + colIdx) % 2 == 0) floatWave else -floatWave,
                                 shimmerSweep = shimmerSweep,
                                 modifier = Modifier.weight(1f)
                             )
@@ -552,6 +742,7 @@ fun HomeDashboardScreen(
             }
         }
     }
+    }
 
     if (showEditHomeDialog) {
         HomeConfigEditorDialog(
@@ -560,8 +751,127 @@ fun HomeDashboardScreen(
                 onSaveHomeConfig(hb, ht, hs, hubT, hubS, ann, tilesJson)
                 showEditHomeDialog = false
             },
+            onOpenFlowcharts = {
+                showEditHomeDialog = false
+                onOpenFlowcharts()
+            },
+            onOpenAdmin = {
+                showEditHomeDialog = false
+                onOpenAdmin()
+            },
             onDismiss = { showEditHomeDialog = false }
         )
+    }
+}
+
+private val HOME_ICON_CHOICES: List<Pair<String, ImageVector>> = listOf(
+    "play" to Icons.Filled.PlayCircleFilled,
+    "quiz" to Icons.Filled.Quiz,
+    "news" to Icons.Filled.Newspaper,
+    "book" to Icons.Filled.MenuBook,
+    "edit_note" to Icons.Filled.EditNote,
+    "brain" to Icons.Filled.Psychology,
+    "tree" to Icons.Filled.AccountTree,
+    "grid" to Icons.Filled.GridOn,
+    "spark" to Icons.Filled.AutoAwesome,
+    "bolt" to Icons.Filled.Bolt,
+    "school" to Icons.Filled.School,
+    "star" to Icons.Filled.Star,
+    "rocket" to Icons.Filled.RocketLaunch,
+    "trophy" to Icons.Filled.EmojiEvents,
+    "fire" to Icons.Filled.LocalFireDepartment,
+    "flag" to Icons.Filled.Flag,
+    "shield" to Icons.Filled.Security,
+    "campaign" to Icons.Filled.Campaign,
+)
+
+private val HOME_COLOR_THEMES: List<Pair<Color, Color>> = listOf(
+    RoyalBlue to DeepIndigo,
+    Color(0xFF7C3AED) to Color(0xFFEC4899),
+    Color(0xFF0284C7) to Color(0xFF0D9488),
+    EmeraldNeon to TealGlow,
+    Color(0xFFDC2626) to Color(0xFF9D174D),
+    CyberViolet to MagentaPulse,
+    SaffronGold to AmberFire,
+    AmberFire to GradientOrangeRed,
+    RoyalBlueLight to CyberViolet,
+    TealGlow to EmeraldDark,
+)
+
+private fun resolveHomeIcon(key: String, fallback: ImageVector): ImageVector =
+    HOME_ICON_CHOICES.firstOrNull { it.first == key }?.second ?: fallback
+
+@Composable
+private fun HomeIconPickerRow(
+    selectedKey: String,
+    onSelectKey: (String) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        HOME_ICON_CHOICES.forEach { (key, icon) ->
+            val selected = selectedKey == key
+            Box(
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (selected) SaffronGold else Color.White.copy(alpha = 0.08f))
+                    .border(
+                        width = if (selected) 2.dp else 1.dp,
+                        color = if (selected) Color.White else Color.White.copy(alpha = 0.2f),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                    .clickable { onSelectKey(key) }
+                    .testTag("home_icon_pick_$key"),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = key,
+                    tint = if (selected) Color(0xFF1A0918) else Color.White,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeColorPickerRow(
+    selectedIndex: Int,
+    onSelectIndex: (Int) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        HOME_COLOR_THEMES.forEachIndexed { idx, (c1, c2) ->
+            val selected = selectedIndex.mod(HOME_COLOR_THEMES.size) == idx
+            Box(
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(Brush.linearGradient(listOf(c1, c2)))
+                    .border(
+                        width = if (selected) 3.dp else 1.dp,
+                        color = if (selected) Color.White else Color.White.copy(alpha = 0.3f),
+                        shape = CircleShape
+                    )
+                    .clickable { onSelectIndex(idx) },
+                contentAlignment = Alignment.Center
+            ) {
+                if (selected) {
+                    Icon(Icons.Filled.Check, contentDescription = "Selected Color", tint = Color.White, modifier = Modifier.size(18.dp))
+                }
+            }
+        }
     }
 }
 
@@ -569,12 +879,19 @@ fun HomeDashboardScreen(
 private fun HomeConfigEditorDialog(
     currentConfig: CloudHomeConfig?,
     onSave: (String, String, String, String, String, String, String) -> Unit,
+    onOpenFlowcharts: () -> Unit,
+    onOpenAdmin: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val existingTiles = remember(currentConfig?.tileOverridesJson) {
         runCatching { JSONObject(currentConfig?.tileOverridesJson?.ifBlank { "{}" } ?: "{}") }
             .getOrDefault(JSONObject())
     }
+    var greetingPrefix by remember { mutableStateOf(existingTiles.optString("greeting_prefix").ifBlank { "नमस्ते" }) }
+    var headerIconKey by remember { mutableStateOf(existingTiles.optString("header_icon").ifBlank { "school" }) }
+    var hubIconKey by remember { mutableStateOf(existingTiles.optString("hub_icon").ifBlank { "spark" }) }
+    var annIconKey by remember { mutableStateOf(existingTiles.optString("ann_icon").ifBlank { "campaign" }) }
+
     var heroBadge by remember { mutableStateOf(currentConfig?.heroBadge?.ifBlank { "SUPER RAS • राजस्थान दर्शन" } ?: "SUPER RAS • राजस्थान दर्शन") }
     var heroTitle by remember { mutableStateOf(currentConfig?.heroTitle.orEmpty()) }
     var heroSubtitle by remember { mutableStateOf(currentConfig?.heroSubtitle?.ifBlank { "Keep going!" } ?: "Keep going!") }
@@ -591,6 +908,8 @@ private fun HomeConfigEditorDialog(
         "PDFs • Audio • Mind Maps", "Red-Pen Mains Marks", "Hindi Memory Tricks",
         "One-by-One Animated Notes", "Ink-pen Bubble Sheet", "Smart AI MCQs", "25–50 AI Qs • 30s Real-Time"
     )
+    val defaultIconKeys = listOf("play", "quiz", "news", "book", "edit_note", "brain", "tree", "grid", "spark", "bolt")
+
     val tileTitles = remember {
         mutableStateListOf<String>().apply {
             for (i in 0 until 10) add(existingTiles.optString("t${i}_title").ifBlank { defaultTitles[i] })
@@ -601,6 +920,16 @@ private fun HomeConfigEditorDialog(
             for (i in 0 until 10) add(existingTiles.optString("t${i}_sub").ifBlank { defaultSubs[i] })
         }
     }
+    val tileIconKeys = remember {
+        mutableStateListOf<String>().apply {
+            for (i in 0 until 10) add(existingTiles.optString("t${i}_icon").ifBlank { defaultIconKeys[i] })
+        }
+    }
+    val tileColorIndices = remember {
+        mutableStateListOf<Int>().apply {
+            for (i in 0 until 10) add(existingTiles.optInt("t${i}_color", i))
+        }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -608,9 +937,25 @@ private fun HomeConfigEditorDialog(
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("Header & Banner", fontWeight = FontWeight.Bold, color = ElectricCyan, fontSize = 12.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    FilledTonalButton(onClick = onOpenFlowcharts, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+                        Text("Edit Flowcharts", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                    FilledTonalButton(onClick = onOpenAdmin, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+                        Text("Full Admin CMS", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                Text("Header, Icons & Banner (Syncs to All Phones)", fontWeight = FontWeight.Bold, color = ElectricCyan, fontSize = 12.sp)
+                Text("Top Header Exam Badge Icon", fontSize = 11.sp, color = WarmGold)
+                HomeIconPickerRow(selectedKey = headerIconKey, onSelectKey = { headerIconKey = it })
+                Text("Hub Section Icon", fontSize = 11.sp, color = WarmGold)
+                HomeIconPickerRow(selectedKey = hubIconKey, onSelectKey = { hubIconKey = it })
+                Text("Announcement Strip Icon", fontSize = 11.sp, color = WarmGold)
+                HomeIconPickerRow(selectedKey = annIconKey, onSelectKey = { annIconKey = it })
+
+                OutlinedTextField(value = greetingPrefix, onValueChange = { greetingPrefix = it }, label = { Text("Greeting Prefix (e.g. नमस्ते / जय हिन्द)") }, singleLine = true)
                 OutlinedTextField(value = heroTitle, onValueChange = { heroTitle = it }, label = { Text("Top Banner Title (Optional)") }, singleLine = true)
                 OutlinedTextField(value = announcement, onValueChange = { announcement = it }, label = { Text("Live Announcement Text") }, minLines = 2)
                 OutlinedTextField(value = heroBadge, onValueChange = { heroBadge = it }, label = { Text("Slider Footer Badge") }, singleLine = true)
@@ -619,9 +964,9 @@ private fun HomeConfigEditorDialog(
                 OutlinedTextField(value = hubSubtitle, onValueChange = { hubSubtitle = it }, label = { Text("Hub Right Subtitle") }, singleLine = true)
 
                 HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                Text("Edit All 10 Home Cards", fontWeight = FontWeight.Bold, color = SaffronGold, fontSize = 12.sp)
+                Text("Edit All 10 Home Cards (Title, Icon & Color)", fontWeight = FontWeight.Bold, color = SaffronGold, fontSize = 12.sp)
                 for (i in 0 until 10) {
-                    Text("Card ${i + 1}", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = ElectricCyan)
+                    Text("Card ${i + 1}", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = ElectricCyan)
                     OutlinedTextField(
                         value = tileTitles[i],
                         onValueChange = { tileTitles[i] = it },
@@ -634,6 +979,11 @@ private fun HomeConfigEditorDialog(
                         label = { Text("Subtitle ${i + 1}") },
                         singleLine = true
                     )
+                    Text("Select Card ${i + 1} Icon:", fontSize = 11.sp, color = WarmGold)
+                    HomeIconPickerRow(selectedKey = tileIconKeys[i], onSelectKey = { tileIconKeys[i] = it })
+                    Text("Select Card ${i + 1} Color:", fontSize = 11.sp, color = WarmGold)
+                    HomeColorPickerRow(selectedIndex = tileColorIndices[i], onSelectIndex = { tileColorIndices[i] = it })
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = Color.White.copy(alpha = 0.1f))
                 }
             }
         },
@@ -641,9 +991,15 @@ private fun HomeConfigEditorDialog(
             Button(
                 onClick = {
                     val obj = JSONObject()
+                    obj.put("greeting_prefix", greetingPrefix.trim().ifBlank { "नमस्ते" })
+                    obj.put("header_icon", headerIconKey)
+                    obj.put("hub_icon", hubIconKey)
+                    obj.put("ann_icon", annIconKey)
                     for (i in 0 until 10) {
                         obj.put("t${i}_title", tileTitles[i].trim())
                         obj.put("t${i}_sub", tileSubs[i].trim())
+                        obj.put("t${i}_icon", tileIconKeys[i])
+                        obj.put("t${i}_color", tileColorIndices[i])
                     }
                     onSave(
                         heroBadge,
@@ -654,11 +1010,12 @@ private fun HomeConfigEditorDialog(
                         announcement,
                         obj.toString()
                     )
-                }
+                },
+                modifier = Modifier.heightIn(min = 48.dp)
             ) { Text("Publish to All Phones") }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancel") }
         }
     )
 }

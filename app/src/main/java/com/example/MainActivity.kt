@@ -58,17 +58,24 @@ import com.example.data.SuperEduRepository
 import com.example.data.cloud.FirestoreSyncRepository
 import com.example.data.local.SuperEduDatabase
 import com.example.data.local.ThemePreferences
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import com.example.ui.components.AnimatedSuperRasLogo
 import com.example.ui.components.ConfettiOverlay
 import com.example.ui.components.FloatingDoubtFab
 import com.example.ui.components.FloatingPillBottomNav
+import com.example.ui.components.SmartImage
 import com.example.ui.components.StatusToastBanner
 import com.example.ui.screens.*
 import com.example.ui.theme.AppThemeMode
+import com.example.ui.theme.DarkOrangeGlow
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.EmeraldNeon
+import com.example.ui.theme.PitchBlackCanvas
 import com.example.ui.theme.RoseAlert
 import com.example.ui.theme.SaffronGold
+import com.example.ui.theme.SkyBlueGlow
 import com.example.ui.theme.SuperEduTheme
 import com.example.util.AppNotificationHelper
 import com.example.viewmodel.AppScreen
@@ -140,6 +147,12 @@ private fun AppNavigationRoot(themePrefs: ThemePreferences) {
         }.getOrDefault(false)
     }
     var splashDone by rememberSaveable { mutableStateOf(false) }
+    var splashVariant by rememberSaveable { mutableIntStateOf(-1) }
+    LaunchedEffect(Unit) {
+        if (splashVariant < 0) {
+            splashVariant = themePrefs.consumeNextSplashVariant(5)
+        }
+    }
     var currentUser by remember(firebaseReady) {
         mutableStateOf(
             if (firebaseReady) runCatching { Firebase.auth.currentUser }.getOrNull() else null
@@ -163,8 +176,12 @@ private fun AppNavigationRoot(themePrefs: ThemePreferences) {
     }
 
     when {
+        !splashDone && splashVariant < 0 -> {
+            Box(modifier = Modifier.fillMaxSize().background(PitchBlackCanvas))
+        }
         !splashDone -> {
             SplashScreen(
+                variantIndex = splashVariant,
                 isReturningUser = currentUser != null,
                 onFinished = { splashDone = true }
             )
@@ -302,6 +319,10 @@ private fun SuperEduApp(
 
     val studentName by vm.studentDisplayName.collectAsStateWithLifecycle()
     val userPhotoUrl by vm.userPhotoUrl.collectAsStateWithLifecycle()
+    val userNickname by vm.userNickname.collectAsStateWithLifecycle()
+    val userDistrict by vm.userDistrict.collectAsStateWithLifecycle()
+    val userEmail by vm.userEmail.collectAsStateWithLifecycle()
+    val userMobile by vm.userMobile.collectAsStateWithLifecycle()
     val cloudSyncLabel by vm.cloudSyncLabel.collectAsStateWithLifecycle()
     val allUsers by vm.allUsers.collectAsStateWithLifecycle()
     val cloudUsers by vm.cloudUsers.collectAsStateWithLifecycle()
@@ -347,6 +368,7 @@ private fun SuperEduApp(
     val showDoubtSheet by vm.showDoubtSheet.collectAsStateWithLifecycle()
     val showSavedVault by vm.showSavedVault.collectAsStateWithLifecycle()
     val showAdminPanel by vm.showAdminPanel.collectAsStateWithLifecycle()
+    var showProfileEditScreen by rememberSaveable { mutableStateOf(false) }
     var showGalleryVideoTrial by remember { mutableStateOf(false) }
     var galleryOpenedFromAdminPanel by remember { mutableStateOf(false) }
     val showPinkOmrPage by vm.showPinkOmrPage.collectAsStateWithLifecycle()
@@ -369,6 +391,8 @@ private fun SuperEduApp(
     val backupJson by vm.backupJsonPreview.collectAsStateWithLifecycle()
     val publicGroupMessages by vm.publicGroupMessages.collectAsStateWithLifecycle()
     val cloudFlowcharts by vm.cloudFlowcharts.collectAsStateWithLifecycle()
+    val flowchartReadIds by vm.flowchartReadIds.collectAsStateWithLifecycle()
+    val flowchartBookmarkedIds by vm.flowchartBookmarkedIds.collectAsStateWithLifecycle()
     val homeConfig by vm.homeConfig.collectAsStateWithLifecycle()
     val battleSessionState by vm.battleSessionState.collectAsStateWithLifecycle()
 
@@ -387,15 +411,37 @@ private fun SuperEduApp(
     }
 
     // Centralized BackHandler so Back never abruptly exits app from sub-screens or non-Home tabs
-    BackHandler(enabled = drawerState.isOpen && !showAdminPanel && !showGalleryVideoTrial && activeFullScreenPdf == null && activeLecture == null && activeCourseStudy == null && activeSeriesTestRunner == null && !showCurrentAffairsScreen) {
+    BackHandler(enabled = drawerState.isOpen && !showAdminPanel && !showProfileEditScreen && !showGalleryVideoTrial && activeFullScreenPdf == null && activeLecture == null && activeCourseStudy == null && activeSeriesTestRunner == null && !showCurrentAffairsScreen) {
         drawerScope.launch { drawerState.close() }
     }
-    BackHandler(enabled = !drawerState.isOpen && currentScreen == AppScreen.MAIN && selectedTab != MainTab.HOME && !showAdminPanel && !showGalleryVideoTrial && activeFullScreenPdf == null && activeLecture == null && activeCourseStudy == null && activeSeriesTestRunner == null && !showCurrentAffairsScreen && !showPinkOmrPage && !showMainsEvalScreen) {
+    BackHandler(enabled = !drawerState.isOpen && currentScreen == AppScreen.MAIN && selectedTab != MainTab.HOME && !showAdminPanel && !showProfileEditScreen && !showGalleryVideoTrial && activeFullScreenPdf == null && activeLecture == null && activeCourseStudy == null && activeSeriesTestRunner == null && !showCurrentAffairsScreen && !showPinkOmrPage && !showMainsEvalScreen) {
         vm.selectTab(MainTab.HOME)
     }
 
     Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         when {
+            showProfileEditScreen -> {
+                ProfileEditScreen(
+                    initialName = studentName,
+                    initialNickname = userNickname,
+                    initialDistrict = userDistrict,
+                    initialEmail = userEmail,
+                    initialMobile = userMobile,
+                    initialPhotoUrl = userPhotoUrl,
+                    onSaveProfile = { name, nick, dist, mail, mob, photo ->
+                        vm.updateStudentProfile(
+                            displayName = name,
+                            nickname = nick,
+                            district = dist,
+                            email = mail,
+                            mobileNumber = mob,
+                            photoUrl = photo,
+                            onSaved = { showProfileEditScreen = false }
+                        )
+                    },
+                    onDismiss = { showProfileEditScreen = false }
+                )
+            }
             activeFullScreenPdf != null -> {
                 val req = activeFullScreenPdf!!
                 BackHandler { vm.closeFullScreenPdf() }
@@ -601,53 +647,102 @@ private fun SuperEduApp(
                                                 .padding(horizontal = 16.dp, vertical = 14.dp),
                                             verticalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            // Student Profile Header Card
+                                            // Student Profile Header Card (Tap to Edit Photo, Name, District, Email & Mobile)
                                             Surface(
                                                 shape = RoundedCornerShape(20.dp),
-                                                color = Color.Transparent,
-                                                modifier = Modifier.fillMaxWidth()
+                                                color = Color(0xFF0A0F1C),
+                                                border = BorderStroke(1.5.dp, Brush.linearGradient(listOf(DarkOrangeGlow, SkyBlueGlow))),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clickable {
+                                                        drawerScope.launch { drawerState.close() }
+                                                        showProfileEditScreen = true
+                                                    }
+                                                    .testTag("drawer_profile_header_card")
                                             ) {
                                                 Column(
                                                     modifier = Modifier
                                                         .fillMaxWidth()
-                                                        .background(Brush.linearGradient(listOf(Color(0xFF581C1C), Color(0xFF831843), Color(0xFFB45309))))
+                                                        .background(
+                                                            Brush.linearGradient(
+                                                                listOf(
+                                                                    DarkOrangeGlow.copy(alpha = 0.22f),
+                                                                    Color(0xFF0A0F1C),
+                                                                    SkyBlueGlow.copy(alpha = 0.20f)
+                                                                )
+                                                            )
+                                                        )
                                                         .padding(16.dp),
                                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                                 ) {
                                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                                        val drawerCtx = LocalContext.current
-                                                        val drawerPhotoData = userPhotoUrl?.takeIf { it.isNotBlank() } ?: R.drawable.img_student_avatar
-                                                        AsyncImage(
-                                                            model = remember(drawerPhotoData) {
-                                                                ImageRequest.Builder(drawerCtx)
-                                                                    .data(drawerPhotoData)
-                                                                    .crossfade(true)
-                                                                    .build()
-                                                            },
-                                                            contentDescription = "Student Avatar",
-                                                            error = painterResource(R.drawable.img_student_avatar),
-                                                            placeholder = painterResource(R.drawable.img_student_avatar),
-                                                            contentScale = ContentScale.Crop,
+                                                        val drawerPhoto = userPhotoUrl?.takeIf { it.isNotBlank() }
+                                                        Box(
                                                             modifier = Modifier
-                                                                .size(54.dp)
+                                                                .size(56.dp)
                                                                 .clip(CircleShape)
-                                                                .border(2.dp, SaffronGold, CircleShape)
-                                                        )
+                                                                .border(2.2.dp, Brush.linearGradient(listOf(DarkOrangeGlow, SkyBlueGlow)), CircleShape)
+                                                        ) {
+                                                            if (drawerPhoto != null) {
+                                                                SmartImage(
+                                                                    model = drawerPhoto,
+                                                                    contentDescription = "Student Avatar",
+                                                                    contentScale = ContentScale.Crop,
+                                                                    modifier = Modifier.fillMaxSize()
+                                                                )
+                                                            } else {
+                                                                Image(
+                                                                    painter = painterResource(R.drawable.img_student_avatar),
+                                                                    contentDescription = "Student Avatar",
+                                                                    contentScale = ContentScale.Crop,
+                                                                    modifier = Modifier.fillMaxSize()
+                                                                )
+                                                            }
+                                                        }
                                                         Spacer(modifier = Modifier.weight(1f))
                                                         AnimatedSuperRasLogo(
                                                             size = 48.dp,
                                                             showOrbitDots = false
                                                         )
                                                     }
-                                                    Text("SUPER RAS RAJASTHAN", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, color = SaffronGold)
+                                                    Text("SUPER RAS RAJASTHAN", fontSize = 10.5.sp, fontWeight = FontWeight.ExtraBold, color = DarkOrangeGlow)
                                                     Text(studentName, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp, color = Color.White)
-                                                    if (!vm.authEmail.isNullOrBlank()) {
-                                                        Text(vm.authEmail, fontSize = 12.sp, color = Color.White.copy(alpha = 0.85f))
+                                                    if (userNickname.isNotBlank()) {
+                                                        Text("✨ $userNickname", fontSize = 11.5.sp, color = SkyBlueGlow, fontWeight = FontWeight.SemiBold)
                                                     }
-                                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                        activeExams.take(3).forEach { e ->
-                                                            Surface(shape = RoundedCornerShape(50), color = Color.White.copy(alpha = 0.22f)) {
-                                                                Text(e.shortBadge, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
+                                                    if (userDistrict.isNotBlank()) {
+                                                        Text("📍 जिला: $userDistrict", fontSize = 11.5.sp, color = Color.White.copy(alpha = 0.9f))
+                                                    }
+                                                    if (userEmail.isNotBlank()) {
+                                                        Text(userEmail, fontSize = 11.5.sp, color = Color.White.copy(alpha = 0.8f))
+                                                    }
+                                                    if (userMobile.isNotBlank()) {
+                                                        Text("📞 $userMobile", fontSize = 11.5.sp, color = SaffronGold)
+                                                    }
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                                            activeExams.take(2).forEach { e ->
+                                                                Surface(shape = RoundedCornerShape(50), color = Color.White.copy(alpha = 0.16f)) {
+                                                                    Text(e.shortBadge, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
+                                                                }
+                                                            }
+                                                        }
+                                                        Surface(
+                                                            shape = RoundedCornerShape(50),
+                                                            color = DarkOrangeGlow.copy(alpha = 0.25f),
+                                                            border = BorderStroke(1.dp, SkyBlueGlow)
+                                                        ) {
+                                                            Row(
+                                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                                                verticalAlignment = Alignment.CenterVertically,
+                                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                            ) {
+                                                                Icon(Icons.Filled.Edit, contentDescription = null, tint = SkyBlueGlow, modifier = Modifier.size(12.dp))
+                                                                Text("Edit Profile", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White)
                                                             }
                                                         }
                                                     }
@@ -656,6 +751,16 @@ private fun SuperEduApp(
 
                                             Spacer(modifier = Modifier.height(4.dp))
 
+                                            NavigationDrawerItem(
+                                                label = { Text("Edit My Profile (फोटो, जिला, नाम)") },
+                                                icon = { Icon(Icons.Filled.ManageAccounts, contentDescription = null, tint = DarkOrangeGlow) },
+                                                selected = false,
+                                                onClick = {
+                                                    drawerScope.launch { drawerState.close() }
+                                                    showProfileEditScreen = true
+                                                },
+                                                modifier = Modifier.testTag("drawer_edit_profile_btn")
+                                            )
                                             NavigationDrawerItem(
                                                 label = { Text("Home Dashboard") },
                                                 icon = { Icon(Icons.Filled.Home, contentDescription = null) },
@@ -798,6 +903,7 @@ private fun SuperEduApp(
                                         when (tab) {
                                             MainTab.HOME -> HomeDashboardScreen(
                                                 userName = studentName,
+                                                userDistrict = userDistrict,
                                                 userPhotoUrl = userPhotoUrl,
                                                 cloudSyncLabel = cloudSyncLabel,
                                                 activeExam = activeExam,
@@ -815,6 +921,7 @@ private fun SuperEduApp(
                                                 homeConfig = homeConfig,
                                                 onSaveHomeConfig = vm::saveHomeConfig,
                                                 onOpenDrawer = { drawerScope.launch { drawerState.open() } },
+                                                onOpenProfileEdit = { showProfileEditScreen = true },
                                                 onSwitchExam = vm::openExamChoice,
                                                 onCycleTheme = vm::cycleThemeMode,
                                                 onOpenNotifications = { vm.setShowNotifications(true) },
@@ -861,6 +968,10 @@ private fun SuperEduApp(
                                                     FlowchartsStudioScreen(
                                                         isAdmin = vm.isRuntimeAdmin,
                                                         cloudFlowcharts = cloudFlowcharts,
+                                                        readChartIds = flowchartReadIds,
+                                                        bookmarkedChartIds = flowchartBookmarkedIds,
+                                                        onToggleReadChart = vm::toggleFlowchartRead,
+                                                        onToggleBookmarkChart = vm::toggleFlowchartBookmark,
                                                         onSaveFlowchart = vm::saveCloudFlowchart,
                                                         onDeleteFlowchart = vm::deleteCloudFlowchart,
                                                         onSwitchToTools = { showSmartTools = true },

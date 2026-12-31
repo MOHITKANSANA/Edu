@@ -33,6 +33,7 @@ class SuperEduRepository(private val dao: SuperEduDao) {
     val testSeries: Flow<List<TestSeriesEntity>> = dao.observeTestSeries()
     val seriesTests: Flow<List<SeriesTestEntity>> = dao.observeSeriesTests()
     val seriesQuestions: Flow<List<SeriesQuestionEntity>> = dao.observeSeriesQuestions()
+    val flowchartProgress: Flow<List<FlowchartProgressEntity>> = dao.observeFlowchartProgress()
 
     suspend fun ensureSeeded() {
         // NOTE: Courses & Lectures are now managed 100% from Admin Panel + Firebase Firestore (no old hardcoded batches!)
@@ -476,6 +477,34 @@ class SuperEduRepository(private val dao: SuperEduDao) {
     }
 
     suspend fun deleteSeriesQuestion(question: SeriesQuestionEntity) = dao.deleteSeriesQuestion(question)
+
+    // Flowchart Read & Bookmark Local Phone Persistence
+    suspend fun toggleFlowchartRead(chartId: Int) {
+        val current = dao.getFlowchartProgressById(chartId)
+        val nextRead = !(current?.isRead ?: false)
+        dao.upsertFlowchartProgress(
+            FlowchartProgressEntity(
+                chartId = chartId,
+                isRead = nextRead,
+                isBookmarked = current?.isBookmarked ?: false,
+                updatedAt = System.currentTimeMillis()
+            )
+        )
+        if (nextRead) addXpAndMinutes(xpDelta = 15, minutesDelta = 2)
+    }
+
+    suspend fun toggleFlowchartBookmark(chartId: Int) {
+        val current = dao.getFlowchartProgressById(chartId)
+        val nextSaved = !(current?.isBookmarked ?: false)
+        dao.upsertFlowchartProgress(
+            FlowchartProgressEntity(
+                chartId = chartId,
+                isRead = current?.isRead ?: false,
+                isBookmarked = nextSaved,
+                updatedAt = System.currentTimeMillis()
+            )
+        )
+    }
 
     // Vocab
     suspend fun toggleVocabMastered(id: Long, mastered: Boolean) {

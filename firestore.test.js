@@ -91,6 +91,19 @@ test("Owner can create, read, and partially update profile; rejects ghost fields
     })
   );
 
+  // Partial update: Student Profile Edit (name, nickname, district, email, mobile, photoUrl)
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      displayName: "Mohit Kansana",
+      nickname: "RAS Aspirant",
+      district: "Dholpur",
+      email: "mohit.student@example.com",
+      mobileNumber: "9876543210",
+      photoUrl: "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/",
+      updatedAt: new Date(Date.now() - 400),
+    })
+  );
+
   // Reject ghost field / @DocumentId field injection
   await assertFails(
     aliceDb.collection("users").doc(BOB_UID).set({

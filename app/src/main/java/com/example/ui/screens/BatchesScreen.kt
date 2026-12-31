@@ -70,6 +70,7 @@ fun BatchesScreen(
     var showCreateCourseDialog by remember { mutableStateOf(false) }
     var showAddContentDialog by remember { mutableStateOf(false) }
     var showPublicGroup by remember { mutableStateOf(false) }
+    var openGoodDoubtsDirectly by remember { mutableStateOf(false) }
 
     val filteredBatches = remember(batches, searchQuery) {
         val q = searchQuery.trim()
@@ -188,8 +189,52 @@ fun BatchesScreen(
             PublicGroupBannerCard(
                 totalMessages = publicGroupMessages.size,
                 goodDoubtCount = publicGroupMessages.count { it.goodDoubt },
-                onOpenGroup = { showPublicGroup = true }
+                onOpenGroup = {
+                    openGoodDoubtsDirectly = false
+                    showPublicGroup = true
+                }
             )
+        }
+
+        // Latest Featured Good Doubt Preview (visible to everyone right inside Courses!)
+        val latestGoodDoubt = publicGroupMessages.lastOrNull { it.goodDoubt }
+        if (latestGoodDoubt != null) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = SaffronGold.copy(alpha = 0.14f),
+                    border = BorderStroke(1.2.dp, SaffronGold.copy(alpha = 0.7f)),
+                    onClick = {
+                        openGoodDoubtsDirectly = true
+                        showPublicGroup = true
+                    },
+                    modifier = Modifier.fillMaxWidth().testTag("courses_featured_good_doubt_card")
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(Icons.Filled.Star, contentDescription = "Featured Good Doubt", tint = WarmGold, modifier = Modifier.size(22.dp))
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "⭐ Good Doubt by ${latestGoodDoubt.senderName.ifBlank { "Student" }}",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = WarmGold
+                            )
+                            Text(
+                                text = latestGoodDoubt.message.ifBlank { "📷 Doubt Image Attached — Tap to view" },
+                                fontFamily = DevanagariFontFamily,
+                                fontSize = 12.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Icon(Icons.Filled.ChevronRight, contentDescription = "View Good Doubts", tint = WarmGold)
+                    }
+                }
+            }
         }
 
         if (filteredBatches.isEmpty()) {
@@ -259,6 +304,7 @@ fun BatchesScreen(
             messages = publicGroupMessages,
             currentUid = currentUid,
             isAdmin = isAdmin,
+            initialGoodDoubtsOnly = openGoodDoubtsDirectly,
             onSendMessage = onSendPublicGroupMessage,
             onToggleGoodDoubt = onTogglePublicGoodDoubt,
             onDeleteMessage = onDeletePublicGroupMessage,

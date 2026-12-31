@@ -51,8 +51,11 @@ service cloud.firestore {
     function isValidUserProfile(data, userId) {
       return data.userId == userId &&
              data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+             (!('nickname' in data) || (data.nickname is string && data.nickname.size() <= 80)) &&
+             (!('district' in data) || (data.district is string && data.district.size() <= 80)) &&
+             (!('mobileNumber' in data) || (data.mobileNumber is string && data.mobileNumber.size() <= 25)) &&
              (!('email' in data) || (data.email is string && data.email.size() <= 200)) &&
-             (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 600)) &&
+             (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 250000)) &&
              isValidExamId(data.selectedExamId) &&
              (!('selectedExamsCsv' in data) || (data.selectedExamsCsv is string && data.selectedExamsCsv.size() <= 200)) &&
              (!('enrolledBatchIdsCsv' in data) || (data.enrolledBatchIdsCsv is string && data.enrolledBatchIdsCsv.size() <= 300)) &&
@@ -758,7 +761,7 @@ service cloud.firestore {
       allow create: if isValidId(userId) &&
                        isOwner(userId) &&
                        incoming().keys().hasAll(['userId', 'displayName', 'selectedExamId', 'xpPoints', 'streakDays', 'todayMinutes', 'dailyGoalMinutes', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'photoUrl', 'selectedExamId', 'selectedExamsCsv', 'enrolledBatchIdsCsv', 'xpPoints', 'streakDays', 'todayMinutes', 'dailyGoalMinutes', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'nickname', 'district', 'email', 'mobileNumber', 'photoUrl', 'selectedExamId', 'selectedExamsCsv', 'enrolledBatchIdsCsv', 'xpPoints', 'streakDays', 'todayMinutes', 'dailyGoalMinutes', 'createdAt', 'updatedAt']) &&
                        isValidUserProfile(incoming(), userId);
 
       allow update: if isValidId(userId) &&
@@ -766,14 +769,15 @@ service cloud.firestore {
                        isValidUserProfile(incoming(), userId) &&
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'photoUrl', 'selectedExamId', 'selectedExamsCsv', 'enrolledBatchIdsCsv', 'xpPoints', 'streakDays', 'todayMinutes', 'dailyGoalMinutes', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'nickname', 'district', 'email', 'mobileNumber', 'photoUrl', 'selectedExamId', 'selectedExamsCsv', 'enrolledBatchIdsCsv', 'xpPoints', 'streakDays', 'todayMinutes', 'dailyGoalMinutes', 'createdAt', 'updatedAt']) &&
                        (
                          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoUrl', 'updatedAt']) ||
+                         incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'nickname', 'district', 'email', 'mobileNumber', 'photoUrl', 'updatedAt']) ||
                          incoming().diff(existing()).affectedKeys().hasOnly(['selectedExamId', 'selectedExamsCsv', 'updatedAt']) ||
                          incoming().diff(existing()).affectedKeys().hasOnly(['selectedExamId', 'updatedAt']) ||
                          incoming().diff(existing()).affectedKeys().hasOnly(['enrolledBatchIdsCsv', 'updatedAt']) ||
                          incoming().diff(existing()).affectedKeys().hasOnly(['xpPoints', 'streakDays', 'todayMinutes', 'dailyGoalMinutes', 'updatedAt']) ||
-                         incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoUrl', 'selectedExamId', 'selectedExamsCsv', 'enrolledBatchIdsCsv', 'xpPoints', 'streakDays', 'todayMinutes', 'dailyGoalMinutes', 'updatedAt'])
+                         incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'nickname', 'district', 'email', 'mobileNumber', 'photoUrl', 'selectedExamId', 'selectedExamsCsv', 'enrolledBatchIdsCsv', 'xpPoints', 'streakDays', 'todayMinutes', 'dailyGoalMinutes', 'updatedAt'])
                        );
 
       allow delete: if isValidId(userId) && isOwner(userId);

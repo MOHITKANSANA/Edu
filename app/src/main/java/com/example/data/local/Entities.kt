@@ -291,3 +291,12 @@ data class SeriesQuestionEntity(
     val imageUrl: String = "",
     val orderIndex: Int = 0
 )
+
+@Entity(tableName = "flowchart_progress")
+data class FlowchartProgressEntity(
+    @PrimaryKey val chartId: Int,
+    val isRead: Boolean = false,
+    val isBookmarked: Boolean = false,
+    val updatedAt: Long = System.currentTimeMillis()
+)
+

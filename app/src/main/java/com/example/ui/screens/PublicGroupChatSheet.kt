@@ -142,13 +142,14 @@ fun PublicGroupChatDialog(
     messages: List<CloudPublicGroupMessage>,
     currentUid: String,
     isAdmin: Boolean,
+    initialGoodDoubtsOnly: Boolean = false,
     onSendMessage: (message: String, imageUrl: String, asTeacher: Boolean) -> Unit,
     onToggleGoodDoubt: (CloudPublicGroupMessage) -> Unit,
     onDeleteMessage: (CloudPublicGroupMessage) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
-    var showGoodDoubtsOnly by remember { mutableStateOf(false) }
+    var showGoodDoubtsOnly by remember(initialGoodDoubtsOnly) { mutableStateOf(initialGoodDoubtsOnly) }
     var inputText by remember { mutableStateOf("") }
     var attachedImageData by remember { mutableStateOf("") }
     var sendAsTeacher by remember { mutableStateOf(false) }

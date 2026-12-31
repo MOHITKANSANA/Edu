@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -64,6 +65,10 @@ private val FLOW_PALETTES: List<Pair<Color, Color>> = listOf(
 fun FlowchartsStudioScreen(
     isAdmin: Boolean = false,
     cloudFlowcharts: List<CloudFlowchart> = emptyList(),
+    readChartIds: Set<Int> = emptySet(),
+    bookmarkedChartIds: Set<Int> = emptySet(),
+    onToggleReadChart: (Int) -> Unit = {},
+    onToggleBookmarkChart: (Int) -> Unit = {},
     onSaveFlowchart: (FlowchartItem) -> Unit = {},
     onDeleteFlowchart: (FlowchartItem) -> Unit = {},
     onSwitchToTools: () -> Unit = {},
@@ -73,7 +78,6 @@ fun FlowchartsStudioScreen(
 ) {
     val ext = LocalSuperEduColors.current
     val baseItems = remember { FlowchartsCatalog.all() }
-    var bookmarkedIds by remember { mutableStateOf<Set<Int>>(emptySet()) }
 
     val allCharts = remember(baseItems, cloudFlowcharts) {
         val cloudById = cloudFlowcharts.associateBy { it.chartIdNum.toInt() }
@@ -113,6 +117,7 @@ fun FlowchartsStudioScreen(
         customNew + mergedBase
     }
 
+    var selectedReadTab by remember { mutableIntStateOf(0) } // 0 = Unread, 1 = Read
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf("All") }
     var currentIndex by remember { mutableIntStateOf(0) }
@@ -120,12 +125,19 @@ fun FlowchartsStudioScreen(
     var editingChart by remember { mutableStateOf<FlowchartItem?>(null) }
     var showAddDialog by remember { mutableStateOf(false) }
 
-    val filteredCharts = remember(allCharts, searchQuery, selectedCategory, bookmarkedIds) {
+    val unreadCount = remember(allCharts, readChartIds) { allCharts.count { it.id !in readChartIds } }
+    val readCount = remember(allCharts, readChartIds) { allCharts.count { it.id in readChartIds } }
+    val tabScopedCharts = remember(allCharts, readChartIds, selectedReadTab) {
+        if (selectedReadTab == 0) allCharts.filter { it.id !in readChartIds }
+        else allCharts.filter { it.id in readChartIds }
+    }
+
+    val filteredCharts = remember(tabScopedCharts, searchQuery, selectedCategory, bookmarkedChartIds) {
         val q = searchQuery.trim().lowercase()
-        allCharts.filter { item ->
+        tabScopedCharts.filter { item ->
             val catOk = when (selectedCategory) {
                 "All" -> true
-                "Saved" -> item.id in bookmarkedIds
+                "Saved" -> item.id in bookmarkedChartIds
                 else -> item.category == selectedCategory
             }
             val queryOk = q.isBlank() ||
@@ -223,33 +235,34 @@ fun FlowchartsStudioScreen(
                         }
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Surface(
                             shape = RoundedCornerShape(50),
                             color = WarmGold,
                             modifier = Modifier.weight(1f)
                         ) {
                             Row(
-                                modifier = Modifier.padding(vertical = 8.dp),
+                                modifier = Modifier.padding(vertical = 9.dp),
                                 horizontalArrangement = Arrangement.Center,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(Icons.Filled.AccountTree, contentDescription = null, tint = Color(0xFF1A0918), modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(5.dp))
-                                Text("Single View (${allCharts.size})", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF1A0918))
+                                Text("1-by-1 Flowchart (${allCharts.size})", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF1A0918))
                             }
                         }
                         Surface(
                             shape = RoundedCornerShape(50),
-                            color = Color.White.copy(alpha = 0.16f),
-                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.3f)),
+                            color = Color.White.copy(alpha = 0.18f),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
                             modifier = Modifier
                                 .weight(1f)
+                                .minimumInteractiveComponentSize()
                                 .bounceClick(onClick = onSwitchToTools)
                                 .testTag("switch_to_smart_tools_btn")
                         ) {
                             Row(
-                                modifier = Modifier.padding(vertical = 8.dp),
+                                modifier = Modifier.padding(vertical = 9.dp),
                                 horizontalArrangement = Arrangement.Center,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -259,49 +272,90 @@ fun FlowchartsStudioScreen(
                             }
                         }
                     }
+                }
+            }
+        }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = Color.Transparent,
-                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.3f)),
-                            modifier = Modifier
-                                .weight(1f)
-                                .bounceClick(onClick = onOpenCopyChecker)
-                                .testTag("charts_open_copy_checker_btn")
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .background(Brush.horizontalGradient(listOf(Color(0xFFDC2626), Color(0xFFF97316))))
-                                    .padding(horizontal = 10.dp, vertical = 9.dp),
-                                horizontalArrangement = Arrangement.Center,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(Icons.Filled.EditNote, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("AI Copy Checker", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, color = Color.White, maxLines = 1)
+        // Two Primary Tabs: Unread vs Read (Saved in Phone Local Room DB)
+        item {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = ext.glassCardBg,
+                border = BorderStroke(1.5.dp, Brush.horizontalGradient(listOf(animColorA.copy(alpha = 0.7f), animColorB.copy(alpha = 0.7f)))),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    val unreadSelected = selectedReadTab == 0
+                    val readSelected = selectedReadTab == 1
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (unreadSelected) SaffronGold else Color.Transparent,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .bounceClick {
+                                selectedReadTab = 0
+                                currentIndex = 0
                             }
+                            .testTag("flowchart_tab_unread")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Filled.MenuBook,
+                                contentDescription = "Unread Flowcharts",
+                                tint = if (unreadSelected) Color(0xFF1A0918) else MaterialTheme.colorScheme.onBackground,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "बाकी हैं ($unreadCount)",
+                                fontFamily = DevanagariFontFamily,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 12.5.sp,
+                                color = if (unreadSelected) Color(0xFF1A0918) else MaterialTheme.colorScheme.onBackground
+                            )
                         }
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = Color.Transparent,
-                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.3f)),
-                            modifier = Modifier
-                                .weight(1f)
-                                .bounceClick(onClick = onOpenTrickMaker)
-                                .testTag("charts_open_trick_maker_btn")
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .background(Brush.horizontalGradient(listOf(Color(0xFF9333EA), Color(0xFFEC4899))))
-                                    .padding(horizontal = 10.dp, vertical = 9.dp),
-                                horizontalArrangement = Arrangement.Center,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(Icons.Filled.Psychology, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("AI Trick Maker", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, color = Color.White, maxLines = 1)
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (readSelected) EmeraldNeon else Color.Transparent,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .bounceClick {
+                                selectedReadTab = 1
+                                currentIndex = 0
                             }
+                            .testTag("flowchart_tab_read")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Filled.CheckCircle,
+                                contentDescription = "Read Flowcharts",
+                                tint = if (readSelected) Color(0xFF042F1A) else EmeraldNeon,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "पढ़ लिए ✓ ($readCount)",
+                                fontFamily = DevanagariFontFamily,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 12.5.sp,
+                                color = if (readSelected) Color(0xFF042F1A) else MaterialTheme.colorScheme.onBackground
+                            )
                         }
                     }
                 }
@@ -331,7 +385,7 @@ fun FlowchartsStudioScreen(
             )
         }
 
-        // Scrollable Category Chips
+        // Scrollable Category Chips (Counts match active Read / Unread tab!)
         item {
             Row(
                 modifier = Modifier
@@ -341,9 +395,9 @@ fun FlowchartsStudioScreen(
             ) {
                 FlowchartsCatalog.categories.forEach { cat ->
                     val count = when (cat) {
-                        "All" -> allCharts.size
-                        "Saved" -> bookmarkedIds.size
-                        else -> allCharts.count { it.category == cat }
+                        "All" -> tabScopedCharts.size
+                        "Saved" -> tabScopedCharts.count { it.id in bookmarkedChartIds }
+                        else -> tabScopedCharts.count { it.category == cat }
                     }
                     val active = selectedCategory == cat
                     FilterChip(
@@ -381,11 +435,34 @@ fun FlowchartsStudioScreen(
                     Column(
                         modifier = Modifier.padding(24.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(Icons.Filled.SearchOff, contentDescription = null, tint = ext.subtleText, modifier = Modifier.size(36.dp))
-                        Text("कोई फ्लोचार्ट नहीं मिला", fontFamily = DevanagariFontFamily, fontWeight = FontWeight.Bold)
-                        Text("Search text बदलें या 'All' category चुनें।", style = MaterialTheme.typography.bodySmall, color = ext.subtleText)
+                        Icon(
+                            if (selectedReadTab == 1) Icons.Filled.CheckCircleOutline else Icons.Filled.DoneAll,
+                            contentDescription = null,
+                            tint = if (selectedReadTab == 1) SaffronGold else EmeraldNeon,
+                            modifier = Modifier.size(40.dp)
+                        )
+                        Text(
+                            text = when {
+                                selectedReadTab == 0 && unreadCount == 0 -> "🎉 शाबाश! सभी Flowcharts पढ़ लिए हैं!"
+                                selectedReadTab == 1 && readCount == 0 -> "अभी कोई Flowchart टिक नहीं किया है"
+                                else -> "इस फिल्टर में कोई फ्लोचार्ट नहीं मिला"
+                            },
+                            fontFamily = DevanagariFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center
+                        )
+                        Text(
+                            text = when {
+                                selectedReadTab == 0 && unreadCount == 0 -> "'पढ़ लिए ✓' टैब में जाकर कभी भी दोहराएं (Revision)।"
+                                selectedReadTab == 1 && readCount == 0 -> "'बाकी हैं' टैब में किसी भी चार्ट को पढ़कर ✓ Tick लगाएं — वह फोन के लोकल डेटाबेस में सेव हो जाएगा!"
+                                else -> "Search text बदलें या 'All' category चुनें।"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ext.subtleText,
+                            textAlign = TextAlign.Center
+                        )
                     }
                 }
             }
@@ -441,15 +518,15 @@ fun FlowchartsStudioScreen(
                 ) { chart ->
                     FlowchartFocusedSingleCard(
                         item = chart,
-                        isSaved = chart.id in bookmarkedIds,
+                        isRead = chart.id in readChartIds,
+                        isSaved = chart.id in bookmarkedChartIds,
                         isAdmin = isAdmin,
                         glowA = animColorA,
                         glowB = animColorB,
                         stepPulse = stepPulse,
                         onOpenFullscreen = { viewingChart = chart },
-                        onToggleSave = {
-                            bookmarkedIds = if (chart.id in bookmarkedIds) bookmarkedIds - chart.id else bookmarkedIds + chart.id
-                        },
+                        onToggleRead = { onToggleReadChart(chart.id) },
+                        onToggleSave = { onToggleBookmarkChart(chart.id) },
                         onEdit = { editingChart = chart },
                         onDelete = {
                             onDeleteFlowchart(chart)
@@ -464,9 +541,11 @@ fun FlowchartsStudioScreen(
     // Full-Screen Infographic Flowchart Viewer
     viewingChart?.let { active ->
         val idx = filteredCharts.indexOfFirst { it.id == active.id }.coerceAtLeast(0)
+        val isActiveRead = active.id in readChartIds
         FlowchartFullscreenDialog(
             item = active,
-            isSaved = active.id in bookmarkedIds,
+            isRead = isActiveRead,
+            isSaved = active.id in bookmarkedChartIds,
             isAdmin = isAdmin,
             hasPrev = idx > 0,
             hasNext = idx < filteredCharts.lastIndex,
@@ -487,9 +566,16 @@ fun FlowchartsStudioScreen(
                     currentIndex = idx + 1
                 }
             },
-            onToggleSave = {
-                bookmarkedIds = if (active.id in bookmarkedIds) bookmarkedIds - active.id else bookmarkedIds + active.id
+            onToggleRead = {
+                onToggleReadChart(active.id)
+                val remaining = filteredCharts.filter { it.id != active.id }
+                viewingChart = if (remaining.isNotEmpty()) {
+                    remaining[idx.coerceAtMost(remaining.lastIndex)]
+                } else {
+                    null
+                }
             },
+            onToggleSave = { onToggleBookmarkChart(active.id) },
             onEdit = {
                 viewingChart = null
                 editingChart = active
@@ -520,12 +606,14 @@ fun FlowchartsStudioScreen(
 @Composable
 private fun FlowchartFocusedSingleCard(
     item: FlowchartItem,
+    isRead: Boolean,
     isSaved: Boolean,
     isAdmin: Boolean,
     glowA: Color,
     glowB: Color,
     stepPulse: Float,
     onOpenFullscreen: () -> Unit,
+    onToggleRead: () -> Unit,
     onToggleSave: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
@@ -585,6 +673,16 @@ private fun FlowchartFocusedSingleCard(
                     )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = onToggleRead,
+                        modifier = Modifier.testTag("flowchart_quick_tick_btn_${item.id}")
+                    ) {
+                        Icon(
+                            if (isRead) Icons.Filled.CheckCircle else Icons.Outlined.CheckCircle,
+                            contentDescription = if (isRead) "Read - Move to Unread" else "Tick as Read",
+                            tint = if (isRead) EmeraldNeon else Color.White.copy(alpha = 0.9f)
+                        )
+                    }
                     if (isAdmin) {
                         IconButton(onClick = onEdit, modifier = Modifier.testTag("flowchart_edit_btn")) {
                             Icon(Icons.Filled.Edit, contentDescription = "Edit Flowchart", tint = WarmGold)
@@ -636,6 +734,33 @@ private fun FlowchartFocusedSingleCard(
                     )
                 }
             }
+
+            // Prominent Tick as Read / Move back to Unread Bar (Persisted in Phone Room DB)
+            Button(
+                onClick = onToggleRead,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (isRead) Color(0xFF065F46) else EmeraldNeon,
+                    contentColor = if (isRead) Color.White else Color(0xFF042F1A)
+                ),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("flowchart_mark_read_btn")
+            ) {
+                Icon(
+                    if (isRead) Icons.Filled.Undo else Icons.Filled.CheckCircle,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = if (isRead) "✓ पढ़ लिया (Unread में वापस भेजें)" else "✓ पढ़ लिया • Tick लगाकर सेव करें",
+                    fontFamily = DevanagariFontFamily,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 13.sp
+                )
+            }
         }
     }
 }
@@ -647,12 +772,23 @@ private fun FullFlowDiagram(
     accent: Color,
     stepPulse: Float = 1f
 ) {
+    val stepPalette = listOf(SaffronGold, ElectricCyan, EmeraldNeon, MagentaPulse, CyberViolet)
+    var activeStepIndex by remember(steps) { mutableIntStateOf(0) }
+    LaunchedEffect(steps) {
+        if (steps.isNotEmpty()) {
+            while (true) {
+                kotlinx.coroutines.delay(1300L)
+                activeStepIndex = (activeStepIndex + 1) % steps.size
+            }
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(Color.White.copy(alpha = 0.12f))
-            .border(1.2.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+            .border(1.2.dp, accent.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
             .padding(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -673,12 +809,20 @@ private fun FullFlowDiagram(
             )
         }
         steps.forEachIndexed { idx, step ->
-            DownArrowConnector(color = accent, heightDp = 16)
+            val nodeAccent = stepPalette[idx % stepPalette.size]
+            val isHighlighted = idx == activeStepIndex
+            DownArrowConnector(color = if (isHighlighted) nodeAccent else accent, heightDp = 16)
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = Color(0xFF0F172A).copy(alpha = 0.78f),
-                border = BorderStroke(1.2.dp, accent.copy(alpha = 0.85f)),
-                modifier = Modifier.fillMaxWidth()
+                color = if (isHighlighted) nodeAccent.copy(alpha = 0.22f) else Color(0xFF0F172A).copy(alpha = 0.80f),
+                border = BorderStroke(if (isHighlighted) 2.dp else 1.2.dp, nodeAccent.copy(alpha = if (isHighlighted) 1f else 0.72f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        val s = if (isHighlighted) stepPulse else 1f
+                        scaleX = s
+                        scaleY = s
+                    }
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
@@ -688,12 +832,8 @@ private fun FullFlowDiagram(
                     Box(
                         modifier = Modifier
                             .size(24.dp)
-                            .graphicsLayer {
-                                scaleX = stepPulse
-                                scaleY = stepPulse
-                            }
                             .clip(CircleShape)
-                            .background(accent),
+                            .background(nodeAccent),
                         contentAlignment = Alignment.Center
                     ) {
                         Text("${idx + 1}", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF0F172A))
@@ -702,7 +842,7 @@ private fun FullFlowDiagram(
                         text = step,
                         fontFamily = DevanagariFontFamily,
                         fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = if (isHighlighted) FontWeight.ExtraBold else FontWeight.SemiBold,
                         color = Color.White,
                         modifier = Modifier.weight(1f)
                     )
@@ -739,6 +879,7 @@ private fun DownArrowConnector(color: Color, heightDp: Int) {
 @Composable
 private fun FlowchartFullscreenDialog(
     item: FlowchartItem,
+    isRead: Boolean,
     isSaved: Boolean,
     isAdmin: Boolean,
     hasPrev: Boolean,
@@ -748,6 +889,7 @@ private fun FlowchartFullscreenDialog(
     stepPulse: Float,
     onPrev: () -> Unit,
     onNext: () -> Unit,
+    onToggleRead: () -> Unit,
     onToggleSave: () -> Unit,
     onEdit: () -> Unit,
     onDismiss: () -> Unit,
@@ -788,6 +930,13 @@ private fun FlowchartFullscreenDialog(
                         )
                     }
                     Row {
+                        IconButton(onClick = onToggleRead, modifier = Modifier.testTag("flowchart_fullscreen_tick_btn")) {
+                            Icon(
+                                if (isRead) Icons.Filled.CheckCircle else Icons.Outlined.CheckCircle,
+                                contentDescription = if (isRead) "Mark Unread" else "Mark Read",
+                                tint = if (isRead) EmeraldNeon else Color.White
+                            )
+                        }
                         if (isAdmin) {
                             IconButton(onClick = onEdit) {
                                 Icon(Icons.Filled.Edit, contentDescription = "Edit", tint = WarmGold)
@@ -858,6 +1007,25 @@ private fun FlowchartFullscreenDialog(
                     }
                 }
 
+                Button(
+                    onClick = onToggleRead,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (isRead) Color(0xFF065F46) else EmeraldNeon,
+                        contentColor = if (isRead) Color.White else Color(0xFF042F1A)
+                    ),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                ) {
+                    Icon(if (isRead) Icons.Filled.Undo else Icons.Filled.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = if (isRead) "✓ Read है — Unread में वापस भेजें" else "✓ पढ़ लिया (Tick & Save)",
+                        fontFamily = DevanagariFontFamily,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 13.sp
+                    )
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -865,7 +1033,8 @@ private fun FlowchartFullscreenDialog(
                     OutlinedButton(
                         onClick = onPrev,
                         enabled = hasPrev,
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                        modifier = Modifier.heightIn(min = 48.dp)
                     ) {
                         Icon(Icons.Filled.ChevronLeft, contentDescription = null)
                         Text("Prev Chart")
@@ -873,7 +1042,8 @@ private fun FlowchartFullscreenDialog(
                     Button(
                         onClick = onNext,
                         enabled = hasNext,
-                        colors = ButtonDefaults.buttonColors(containerColor = WarmGold, contentColor = Color(0xFF1A0918))
+                        colors = ButtonDefaults.buttonColors(containerColor = WarmGold, contentColor = Color(0xFF1A0918)),
+                        modifier = Modifier.heightIn(min = 48.dp)
                     ) {
                         Text("Next Chart", fontWeight = FontWeight.ExtraBold)
                         Icon(Icons.Filled.ChevronRight, contentDescription = null)

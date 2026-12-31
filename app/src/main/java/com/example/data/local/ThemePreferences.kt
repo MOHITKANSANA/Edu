@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.ui.theme.AppThemeMode
@@ -18,10 +19,15 @@ class ThemePreferences(private val context: Context) {
     private val examsCsvKey = stringPreferencesKey("selected_exams_csv")
     private val lastNotifiedKey = stringPreferencesKey("last_notified_cloud_id")
     private val cachedUserNameKey = stringPreferencesKey("cached_user_name")
+    private val cachedUserNicknameKey = stringPreferencesKey("cached_user_nickname")
+    private val cachedUserDistrictKey = stringPreferencesKey("cached_user_district")
+    private val cachedUserEmailKey = stringPreferencesKey("cached_user_email")
+    private val cachedUserMobileKey = stringPreferencesKey("cached_user_mobile")
     private val cachedUserPhotoKey = stringPreferencesKey("cached_user_photo_url")
     private val enrolledBatchIdsKey = stringPreferencesKey("enrolled_batch_ids_csv")
     private val customCourseLectureIdsKey = stringPreferencesKey("custom_course_lecture_ids_csv")
     private val savedTricksJsonKey = stringPreferencesKey("saved_ai_tricks_json")
+    private val splashVariantIndexKey = intPreferencesKey("splash_variant_index")
 
     val themeMode: Flow<AppThemeMode> = context.dataStore.data.map { prefs ->
         val raw = prefs[themeKey] ?: AppThemeMode.DARK.name
@@ -46,6 +52,22 @@ class ThemePreferences(private val context: Context) {
         prefs[cachedUserNameKey] ?: ""
     }
 
+    val cachedUserNickname: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[cachedUserNicknameKey] ?: ""
+    }
+
+    val cachedUserDistrict: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[cachedUserDistrictKey] ?: ""
+    }
+
+    val cachedUserEmail: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[cachedUserEmailKey] ?: ""
+    }
+
+    val cachedUserMobile: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[cachedUserMobileKey] ?: ""
+    }
+
     val cachedUserPhotoUrl: Flow<String> = context.dataStore.data.map { prefs ->
         prefs[cachedUserPhotoKey] ?: ""
     }
@@ -66,6 +88,16 @@ class ThemePreferences(private val context: Context) {
 
     val savedTricksJson: Flow<String> = context.dataStore.data.map { prefs ->
         prefs[savedTricksJsonKey] ?: "[]"
+    }
+
+    suspend fun consumeNextSplashVariant(totalVariants: Int = 5): Int {
+        var assigned = 0
+        context.dataStore.edit { prefs ->
+            val current = (prefs[splashVariantIndexKey] ?: 0).coerceAtLeast(0)
+            assigned = current % totalVariants
+            prefs[splashVariantIndexKey] = (assigned + 1) % totalVariants
+        }
+        return assigned
     }
 
     suspend fun setThemeMode(mode: AppThemeMode) {
@@ -108,14 +140,43 @@ class ThemePreferences(private val context: Context) {
 
     suspend fun setCachedAuthProfile(displayName: String?, photoUrl: String?) {
         context.dataStore.edit { prefs ->
-            if (!displayName.isNullOrBlank()) prefs[cachedUserNameKey] = displayName.trim()
-            if (!photoUrl.isNullOrBlank()) prefs[cachedUserPhotoKey] = photoUrl.trim()
+            if (!displayName.isNullOrBlank() && prefs[cachedUserNameKey].isNullOrBlank()) {
+                prefs[cachedUserNameKey] = displayName.trim()
+            }
+            if (!photoUrl.isNullOrBlank() && prefs[cachedUserPhotoKey].isNullOrBlank()) {
+                prefs[cachedUserPhotoKey] = photoUrl.trim()
+            }
+        }
+    }
+
+    suspend fun setStudentProfileDetails(
+        displayName: String,
+        nickname: String,
+        district: String,
+        email: String,
+        mobileNumber: String,
+        photoUrl: String?,
+    ) {
+        context.dataStore.edit { prefs ->
+            prefs[cachedUserNameKey] = displayName.trim().ifBlank { "Student" }
+            prefs[cachedUserNicknameKey] = nickname.trim()
+            prefs[cachedUserDistrictKey] = district.trim()
+            prefs[cachedUserEmailKey] = email.trim()
+            prefs[cachedUserMobileKey] = mobileNumber.trim()
+            if (photoUrl != null) {
+                if (photoUrl.isBlank()) prefs.remove(cachedUserPhotoKey)
+                else prefs[cachedUserPhotoKey] = photoUrl.trim()
+            }
         }
     }
 
     suspend fun clearCachedAuthProfile() {
         context.dataStore.edit { prefs ->
             prefs.remove(cachedUserNameKey)
+            prefs.remove(cachedUserNicknameKey)
+            prefs.remove(cachedUserDistrictKey)
+            prefs.remove(cachedUserEmailKey)
+            prefs.remove(cachedUserMobileKey)
             prefs.remove(cachedUserPhotoKey)
         }
     }

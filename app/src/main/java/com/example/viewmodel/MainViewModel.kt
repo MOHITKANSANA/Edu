@@ -300,6 +300,14 @@ class MainViewModel(
         viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList()
     )
 
+    val flowchartReadIds: StateFlow<Set<Int>> = repository.flowchartProgress
+        .map { list -> list.filter { it.isRead }.map { it.chartId }.toSet() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptySet())
+
+    val flowchartBookmarkedIds: StateFlow<Set<Int>> = repository.flowchartProgress
+        .map { list -> list.filter { it.isBookmarked }.map { it.chartId }.toSet() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptySet())
+
     val currentUid: String get() = currentUserId
 
     private val _cloudUsers = MutableStateFlow<List<CloudUserProfile>>(emptyList())
@@ -327,6 +335,11 @@ class MainViewModel(
 
     private val _liveAuthName = MutableStateFlow(authDisplayName.ifBlank { "Student" })
     private val _liveAuthPhoto = MutableStateFlow(initialPhotoUrl?.takeIf { it.isNotBlank() })
+    private val _liveUserNickname = MutableStateFlow("")
+    private val _liveUserDistrict = MutableStateFlow("")
+    private val _liveUserEmail = MutableStateFlow(authEmail.orEmpty())
+    private val _liveUserMobile = MutableStateFlow("")
+    private val _hasManualPhotoClear = MutableStateFlow(false)
 
     val studentDisplayName: StateFlow<String> = combine(
         cloudProfileState,
@@ -334,32 +347,131 @@ class MainViewModel(
         themePrefs.cachedUserName
     ) { state, liveName, cachedName ->
         val cloudName = (state as? CloudUiState.Success)?.data?.displayName
-        liveName.takeIf { it.isNotBlank() && it != "Student" }
-            ?: cloudName?.takeIf { it.isNotBlank() }
+        cloudName?.takeIf { it.isNotBlank() }
             ?: cachedName.takeIf { it.isNotBlank() }
+            ?: liveName.takeIf { it.isNotBlank() && it != "Student" }
             ?: "Student"
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), authDisplayName.ifBlank { "Student" })
 
     val userPhotoUrl: StateFlow<String?> = combine(
         cloudProfileState,
         _liveAuthPhoto,
-        themePrefs.cachedUserPhotoUrl
-    ) { state, livePhoto, cachedPhoto ->
+        themePrefs.cachedUserPhotoUrl,
+        _hasManualPhotoClear
+    ) { state, livePhoto, cachedPhoto, manualClear ->
+        if (manualClear) return@combine null
         val cloudPhoto = (state as? CloudUiState.Success)?.data?.photoUrl
-        livePhoto?.takeIf { it.isNotBlank() }
-            ?: cloudPhoto?.takeIf { it.isNotBlank() }
+        cloudPhoto?.takeIf { it.isNotBlank() }
             ?: cachedPhoto.takeIf { it.isNotBlank() }
+            ?: livePhoto?.takeIf { it.isNotBlank() }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), initialPhotoUrl?.takeIf { it.isNotBlank() })
+
+    val userNickname: StateFlow<String> = combine(
+        cloudProfileState,
+        _liveUserNickname,
+        themePrefs.cachedUserNickname
+    ) { state, live, cached ->
+        val cloud = (state as? CloudUiState.Success)?.data?.nickname
+        cloud?.takeIf { it.isNotBlank() }
+            ?: cached.takeIf { it.isNotBlank() }
+            ?: live
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), "")
+
+    val userDistrict: StateFlow<String> = combine(
+        cloudProfileState,
+        _liveUserDistrict,
+        themePrefs.cachedUserDistrict
+    ) { state, live, cached ->
+        val cloud = (state as? CloudUiState.Success)?.data?.district
+        cloud?.takeIf { it.isNotBlank() }
+            ?: cached.takeIf { it.isNotBlank() }
+            ?: live
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), "")
+
+    val userEmail: StateFlow<String> = combine(
+        cloudProfileState,
+        _liveUserEmail,
+        themePrefs.cachedUserEmail
+    ) { state, live, cached ->
+        val cloud = (state as? CloudUiState.Success)?.data?.email
+        cloud?.takeIf { it.isNotBlank() }
+            ?: cached.takeIf { it.isNotBlank() }
+            ?: live.ifBlank { authEmail.orEmpty() }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), authEmail.orEmpty())
+
+    val userMobile: StateFlow<String> = combine(
+        cloudProfileState,
+        _liveUserMobile,
+        themePrefs.cachedUserMobile
+    ) { state, live, cached ->
+        val cloud = (state as? CloudUiState.Success)?.data?.mobileNumber
+        cloud?.takeIf { it.isNotBlank() }
+            ?: cached.takeIf { it.isNotBlank() }
+            ?: live
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), "")
 
     fun updateAuthProfile(displayName: String?, photoUrl: String?) {
         val cleanName = displayName?.trim()?.takeIf { it.isNotBlank() }
         val cleanPhoto = photoUrl?.trim()?.takeIf { it.isNotBlank() }
-        if (cleanName != null) _liveAuthName.value = cleanName
-        if (cleanPhoto != null) _liveAuthPhoto.value = cleanPhoto
+        if (cleanName != null && _liveAuthName.value == "Student") _liveAuthName.value = cleanName
+        if (cleanPhoto != null && _liveAuthPhoto.value.isNullOrBlank()) _liveAuthPhoto.value = cleanPhoto
         if (cleanName != null || cleanPhoto != null) {
             viewModelScope.launch {
                 themePrefs.setCachedAuthProfile(cleanName, cleanPhoto)
             }
+        }
+    }
+
+    fun updateStudentProfile(
+        displayName: String,
+        nickname: String,
+        district: String,
+        email: String,
+        mobileNumber: String,
+        photoUrl: String?,
+        onSaved: () -> Unit = {}
+    ) {
+        val cleanName = displayName.trim().ifBlank { "Student" }.take(100)
+        val cleanNick = nickname.trim().take(80)
+        val cleanDistrict = district.trim().take(80)
+        val cleanEmail = email.trim().take(200)
+        val cleanMobile = mobileNumber.trim().take(25)
+        val cleanPhoto = photoUrl?.trim()?.take(220_000).orEmpty()
+
+        _liveAuthName.value = cleanName
+        _liveUserNickname.value = cleanNick
+        _liveUserDistrict.value = cleanDistrict
+        _liveUserEmail.value = cleanEmail
+        _liveUserMobile.value = cleanMobile
+        _hasManualPhotoClear.value = cleanPhoto.isBlank()
+        _liveAuthPhoto.value = cleanPhoto.takeIf { it.isNotBlank() }
+
+        viewModelScope.launch {
+            themePrefs.setStudentProfileDetails(
+                displayName = cleanName,
+                nickname = cleanNick,
+                district = cleanDistrict,
+                email = cleanEmail,
+                mobileNumber = cleanMobile,
+                photoUrl = cleanPhoto
+            )
+            if (!isTestingMode) {
+                cloudRepo.updateStudentProfile(
+                    displayName = cleanName,
+                    nickname = cleanNick,
+                    district = cleanDistrict,
+                    email = cleanEmail,
+                    mobileNumber = cleanMobile,
+                    photoUrl = cleanPhoto
+                ).onSuccess {
+                    showToast("✓ Profile updated & synced to Cloud!")
+                }.onFailure { err ->
+                    showToast("Saved locally (Cloud sync retry pending: ${err.localizedMessage?.take(40) ?: "network"})")
+                }
+            } else {
+                showToast("✓ Profile updated locally!")
+            }
+            onSaved()
         }
     }
 
@@ -1574,7 +1686,7 @@ class MainViewModel(
         viewModelScope.launch {
             cloudRepo.sendPublicGroupMessage(
                 senderName = senderName,
-                senderPhotoUrl = userPhotoUrl.value.orEmpty(),
+                senderPhotoUrl = userPhotoUrl.value.orEmpty().takeIf { !it.startsWith("data:") }.orEmpty(),
                 senderColorIndex = colorIdx,
                 isTeacher = sendAsTeacher && isRuntimeAdmin,
                 message = clean,
@@ -1651,6 +1763,22 @@ class MainViewModel(
             ).onSuccess {
                 showToast("Flowchart ${item.code} removed on all devices")
             }
+        }
+    }
+
+    fun toggleFlowchartRead(chartId: Int) {
+        val wasRead = chartId in flowchartReadIds.value
+        viewModelScope.launch {
+            repository.toggleFlowchartRead(chartId)
+            showToast(if (!wasRead) "✓ Read में सेव हो गया (+15 XP)" else "वापस Unread में भेजा गया")
+        }
+    }
+
+    fun toggleFlowchartBookmark(chartId: Int) {
+        val wasSaved = chartId in flowchartBookmarkedIds.value
+        viewModelScope.launch {
+            repository.toggleFlowchartBookmark(chartId)
+            showToast(if (!wasSaved) "★ Flowchart फोन में सेव हो गया" else "Bookmark हटाया गया")
         }
     }
 
@@ -1845,7 +1973,7 @@ class MainViewModel(
         }
     }
 
-    // Gemini RAS Mains Question Paper Generator
+    // Smart AI RAS Mains Question Paper Generator
     fun generateMainsPaper(topic: String, maxMarks: Int) {
         if (topic.isBlank()) return
         viewModelScope.launch {
@@ -1865,7 +1993,7 @@ class MainViewModel(
         }
     }
 
-    // Gemini Red-Pen RAS Mains Copy Evaluator + Room & Firestore Scorecard Sync
+    // Smart AI Red-Pen RAS Mains Copy Evaluator + Room & Firestore Scorecard Sync
     fun evaluateMainsCopy(
         questionPrompt: String,
         maxMarks: Int,
@@ -1900,8 +2028,8 @@ class MainViewModel(
                 val localCard = repository.saveScorecard(
                     MainsScorecardEntity(
                         studentName = sName,
-                        studentEmail = authEmail.orEmpty(),
-                        studentPhotoUrl = userPhotoUrl.value.orEmpty(),
+                        studentEmail = userEmail.value.ifBlank { authEmail.orEmpty() },
+                        studentPhotoUrl = userPhotoUrl.value.orEmpty().takeIf { !it.startsWith("data:") }.orEmpty(),
                         questionPrompt = questionPrompt,
                         marksAwarded = eval.marksAwarded,
                         maxMarks = eval.maxMarks,
@@ -1952,7 +2080,7 @@ class MainViewModel(
         _mainsEvalState.value = MainsEvalUiState.Idle
     }
 
-    // Dynamic Gemini Rajasthan Flowchart & Pie Chart Studio
+    // Dynamic Smart AI Rajasthan Flowchart & Pie Chart Studio
     fun refreshRajVisualInsight(topic: String) {
         viewModelScope.launch {
             _rajVisualLoading.value = true
@@ -1973,7 +2101,7 @@ class MainViewModel(
         }
     }
 
-    // AI Trick Maker (Gemini Mnemonics & Shortcuts)
+    // AI Trick Maker (Smart Mnemonics & Shortcuts)
     fun generateAiTricks(topic: String, examTag: String, style: String) {
         val cleanTopic = topic.trim()
         if (cleanTopic.isBlank()) {

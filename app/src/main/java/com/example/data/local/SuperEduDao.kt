@@ -438,4 +438,15 @@ interface SuperEduDao {
 
     @Query("DELETE FROM series_questions WHERE testCloudId = :testCloudId")
     suspend fun clearQuestionsForTest(testCloudId: String)
+
+    // Flowchart Read / Bookmark Progress (Local Device Room DB)
+    @Query("SELECT * FROM flowchart_progress ORDER BY chartId ASC")
+    fun observeFlowchartProgress(): Flow<List<FlowchartProgressEntity>>
+
+    @Query("SELECT * FROM flowchart_progress WHERE chartId = :chartId LIMIT 1")
+    suspend fun getFlowchartProgressById(chartId: Int): FlowchartProgressEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertFlowchartProgress(progress: FlowchartProgressEntity)
 }
+

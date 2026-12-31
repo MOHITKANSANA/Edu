@@ -11,8 +11,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
@@ -285,7 +287,14 @@ fun AdminPanelScreen(
                 4 -> AdminCourseDoubtsTab(batches, courseDoubts, onReplyCourseDoubt)
                 5 -> AdminRajSlidesTab(rajasthanSlides, onSaveRajSlide, onDeleteRajSlide, onRestore50Slides, onSyncAll50Slides)
                 6 -> AdminScorecardsTab(adminScorecards, localScorecards, onDeleteScorecard)
-                7 -> AdminStudentsTab(cloudUsers, users, onDeleteUser)
+                7 -> AdminStudentsTab(
+                    cloudUsers = cloudUsers,
+                    users = users,
+                    batches = batches,
+                    enrollments = enrollments,
+                    onDeleteUser = onDeleteUser,
+                    onToggleBlockEnrollment = onToggleBlockEnrollment
+                )
                 8 -> AdminOnlineOmrTab(omrTests, onSaveOmrTest, onDeleteOmrTest)
                 9 -> AdminAffairsQuestionsTab(currentAffairs, questions, onSaveAffair, onDeleteAffair, onSaveQuestion, onDeleteQuestion)
                 10 -> AdminBroadcastTab(notifications, onSendBroadcast, onDeleteNotification)
@@ -376,11 +385,38 @@ private fun AdminOverviewTab(
 private fun AdminStudentsTab(
     cloudUsers: List<CloudUserProfile>,
     users: List<UserProfileEntity>,
-    onDeleteUser: (UserProfileEntity) -> Unit
+    batches: List<BatchEntity>,
+    enrollments: List<CourseEnrollmentEntity>,
+    onDeleteUser: (UserProfileEntity) -> Unit,
+    onToggleBlockEnrollment: (CourseEnrollmentEntity, Boolean) -> Unit
 ) {
     val formatter = remember { SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()) }
     val ext = LocalSuperEduColors.current
-    val enrolledCount = cloudUsers.count { it.enrolledBatchIdsCsv.isNotBlank() }
+    val clipboard = LocalClipboardManager.current
+    var searchQuery by remember { mutableStateOf("") }
+    var selectedCloudStudent by remember { mutableStateOf<CloudUserProfile?>(null) }
+    var selectedLocalStudent by remember { mutableStateOf<UserProfileEntity?>(null) }
+
+    val filteredCloudUsers = remember(cloudUsers, searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        if (q.isBlank()) cloudUsers
+        else cloudUsers.filter { cu ->
+            cu.displayName.lowercase().contains(q) ||
+                cu.nickname.lowercase().contains(q) ||
+                cu.district.lowercase().contains(q) ||
+                cu.email.orEmpty().lowercase().contains(q) ||
+                cu.mobileNumber.lowercase().contains(q) ||
+                cu.userId.lowercase().contains(q) ||
+                cu.id.lowercase().contains(q)
+        }
+    }
+
+    val enrolledStudentsCount = remember(cloudUsers, enrollments) {
+        cloudUsers.count { cu ->
+            val uid = cu.userId.ifBlank { cu.id }
+            cu.enrolledBatchIdsCsv.isNotBlank() || enrollments.any { it.studentUid == uid }
+        }
+    }
 
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
@@ -392,7 +428,11 @@ private fun AdminStudentsTab(
                 ) {
                     Column {
                         Text("Google Cloud Students", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                        Text("${cloudUsers.size} synced • $enrolledCount enrolled • ${cloudUsers.size - enrolledCount} not enrolled", style = MaterialTheme.typography.labelSmall, color = ElectricCyan)
+                        Text(
+                            "${cloudUsers.size} synced • $enrolledStudentsCount enrolled • Tap any student for full data",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ElectricCyan
+                        )
                     }
                     Surface(shape = RoundedCornerShape(50), color = EmeraldNeon.copy(alpha = 0.2f)) {
                         Text("LIVE", style = MaterialTheme.typography.labelSmall, color = EmeraldNeon, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
@@ -401,56 +441,116 @@ private fun AdminStudentsTab(
             }
         }
 
-        if (cloudUsers.isNotEmpty()) {
-            items(cloudUsers, key = { "cloud_${it.userId.ifBlank { it.id }}" }) { cu ->
-                val enrolledList = cu.enrolledBatchIdsCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        item {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                label = { Text("Search by Name, District, Mobile, Email or UID") },
+                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = ElectricCyan) },
+                trailingIcon = {
+                    if (searchQuery.isNotBlank()) {
+                        IconButton(onClick = { searchQuery = "" }) {
+                            Icon(Icons.Filled.Close, contentDescription = "Clear Search")
+                        }
+                    }
+                },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().testTag("admin_student_search_input")
+            )
+        }
+
+        if (filteredCloudUsers.isNotEmpty()) {
+            items(filteredCloudUsers, key = { "cloud_${it.userId.ifBlank { it.id }}" }) { cu ->
+                val uid = cu.userId.ifBlank { cu.id }
+                val studentEnrollments = enrollments.filter { it.studentUid == uid }
+                val csvBatchIds = cu.enrolledBatchIdsCsv.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+                val totalEnrolledCourses = maxOf(studentEnrollments.size, csvBatchIds.size)
                 val streams = cu.selectedExamsCsv.ifBlank { cu.selectedExamId }.uppercase().replace(",", ", ")
+
                 GlassCard(
                     cornerRadius = 16.dp,
-                    borderColor = if (enrolledList.isNotEmpty()) EmeraldNeon.copy(alpha = 0.55f) else ext.glassBorder,
-                    modifier = Modifier.fillMaxWidth()
+                    borderColor = if (totalEnrolledCourses > 0) EmeraldNeon.copy(alpha = 0.55f) else ext.glassBorder,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { selectedCloudStudent = cu }
+                        .testTag("admin_student_card_$uid")
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        AsyncImage(
-                            model = cu.photoUrl?.takeIf { it.isNotBlank() } ?: R.drawable.img_student_avatar,
-                            contentDescription = cu.displayName,
-                            error = painterResource(R.drawable.img_student_avatar),
-                            placeholder = painterResource(R.drawable.img_student_avatar),
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.size(48.dp).clip(CircleShape)
-                        )
+                        val photo = cu.photoUrl?.takeIf { it.isNotBlank() }
+                        if (photo != null) {
+                            SmartImage(
+                                model = photo,
+                                contentDescription = cu.displayName,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.size(50.dp).clip(CircleShape)
+                            )
+                        } else {
+                            AsyncImage(
+                                model = R.drawable.img_student_avatar,
+                                contentDescription = cu.displayName,
+                                error = painterResource(R.drawable.img_student_avatar),
+                                placeholder = painterResource(R.drawable.img_student_avatar),
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.size(50.dp).clip(CircleShape)
+                            )
+                        }
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(cu.displayName.ifBlank { "Student" }, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(cu.displayName.ifBlank { "Student" }, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                    if (cu.nickname.isNotBlank()) {
+                                        Text("✨ ${cu.nickname}", fontSize = 10.5.sp, color = SaffronGold, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
                                 Surface(
                                     shape = RoundedCornerShape(50),
-                                    color = if (enrolledList.isNotEmpty()) EmeraldNeon.copy(alpha = 0.2f) else RoseAlert.copy(alpha = 0.16f)
+                                    color = if (totalEnrolledCourses > 0) EmeraldNeon.copy(alpha = 0.2f) else RoseAlert.copy(alpha = 0.16f)
                                 ) {
                                     Text(
-                                        if (enrolledList.isNotEmpty()) "Enrolled (${enrolledList.size})" else "Not Enrolled",
+                                        if (totalEnrolledCourses > 0) "Courses ($totalEnrolledCourses)" else "Not Enrolled",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = if (enrolledList.isNotEmpty()) EmeraldNeon else RoseAlert,
+                                        color = if (totalEnrolledCourses > 0) EmeraldNeon else RoseAlert,
                                         fontWeight = FontWeight.Bold,
                                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                                     )
                                 }
                             }
+                            if (cu.district.isNotBlank() || cu.mobileNumber.isNotBlank()) {
+                                Text(
+                                    listOfNotNull(
+                                        cu.district.takeIf { it.isNotBlank() }?.let { "📍 $it" },
+                                        cu.mobileNumber.takeIf { it.isNotBlank() }?.let { "📞 $it" }
+                                    ).joinToString("  •  "),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = SkyBlueGlow,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                             if (!cu.email.isNullOrBlank()) {
                                 Text(cu.email, style = MaterialTheme.typography.labelSmall, color = ext.subtleText)
                             }
-                            Text("Streams: $streams • XP: ${cu.xpPoints} • Streak: ${cu.streakDays}d", style = MaterialTheme.typography.labelSmall, color = ElectricCyan)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Streams: $streams • XP: ${cu.xpPoints}", style = MaterialTheme.typography.labelSmall, color = ElectricCyan)
+                                Text("View Full Data →", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = DarkOrangeGlow)
+                            }
                         }
                     }
                 }
             }
+        } else if (cloudUsers.isNotEmpty()) {
+            item { Text("No students match \"$searchQuery\".", color = ext.subtleText) }
         } else if (users.isEmpty()) {
             item { Text("No students synced yet. Sign in with Google as a student to appear here.", color = ext.subtleText) }
         }
@@ -460,7 +560,11 @@ private fun AdminStudentsTab(
                 Text("Local Device Profiles", style = MaterialTheme.typography.labelLarge, color = ext.subtleText, modifier = Modifier.padding(top = 6.dp))
             }
             items(users, key = { it.id }) { u ->
-                GlassCard(cornerRadius = 16.dp, borderColor = if (u.isLoggedIn) EmeraldNeon.copy(alpha = 0.55f) else ext.glassBorder, modifier = Modifier.fillMaxWidth()) {
+                GlassCard(
+                    cornerRadius = 16.dp,
+                    borderColor = if (u.isLoggedIn) EmeraldNeon.copy(alpha = 0.55f) else ext.glassBorder,
+                    modifier = Modifier.fillMaxWidth().clickable { selectedLocalStudent = u }
+                ) {
                     Row(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -481,6 +585,181 @@ private fun AdminStudentsTab(
                 }
             }
         }
+    }
+
+    // Full Student Data + Enrolled Courses Inspector Dialog
+    selectedCloudStudent?.let { cu ->
+        val uid = cu.userId.ifBlank { cu.id }
+        val studentEnrollments = enrollments.filter { it.studentUid == uid }
+        val enrolledBatchLongIds = cu.enrolledBatchIdsCsv.split(",").mapNotNull { it.trim().toLongOrNull() }
+        val enrolledCloudBatchIds = studentEnrollments.map { it.batchCloudId }.toSet()
+        val extraLocalBatches = batches.filter { b ->
+            b.id in enrolledBatchLongIds && b.cloudId !in enrolledCloudBatchIds
+        }
+        val streams = cu.selectedExamsCsv.ifBlank { cu.selectedExamId }.uppercase().replace(",", ", ")
+
+        AlertDialog(
+            onDismissRequest = { selectedCloudStudent = null },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    val photo = cu.photoUrl?.takeIf { it.isNotBlank() }
+                    if (photo != null) {
+                        SmartImage(
+                            model = photo,
+                            contentDescription = cu.displayName,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.size(48.dp).clip(CircleShape)
+                        )
+                    } else {
+                        AsyncImage(
+                            model = R.drawable.img_student_avatar,
+                            contentDescription = cu.displayName,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.size(48.dp).clip(CircleShape)
+                        )
+                    }
+                    Column {
+                        Text(cu.displayName.ifBlank { "Student" }, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+                        if (cu.nickname.isNotBlank()) {
+                            Text("✨ ${cu.nickname}", fontSize = 12.sp, color = SkyBlueGlow)
+                        }
+                    }
+                }
+            },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = DarkOrangeGlow.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, DarkOrangeGlow.copy(alpha = 0.4f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("Student Personal & Contact Details", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = DarkOrangeGlow)
+                            Text("• Full Name: ${cu.displayName.ifBlank { "Not set" }}", fontSize = 12.sp)
+                            Text("• Nickname: ${cu.nickname.ifBlank { "Not added" }}", fontSize = 12.sp)
+                            Text("• District (जिला): ${cu.district.ifBlank { "Not added" }}", fontSize = 12.sp)
+                            Text("• Email ID: ${cu.email?.ifBlank { "Not added" } ?: "Not added"}", fontSize = 12.sp)
+                            Text("• Mobile Number: ${cu.mobileNumber.ifBlank { "Not added" }}", fontSize = 12.sp)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                                Text("• Student UID: ${uid.take(18)}...", fontSize = 11.sp, color = ext.subtleText)
+                                TextButton(
+                                    onClick = { clipboard.setText(AnnotatedString(uid)) },
+                                    modifier = Modifier.heightIn(min = 48.dp)
+                                ) { Text("Copy UID", fontSize = 11.sp) }
+                            }
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = SkyBlueGlow.copy(alpha = 0.10f),
+                        border = BorderStroke(1.dp, SkyBlueGlow.copy(alpha = 0.4f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("Study Progress & Activity", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = SkyBlueGlow)
+                            Text("• Target Exams: $streams", fontSize = 12.sp)
+                            Text("• Total XP: ${cu.xpPoints} XP • Streak: ${cu.streakDays} days", fontSize = 12.sp)
+                            Text("• Today Study: ${cu.todayMinutes} / ${cu.dailyGoalMinutes} min", fontSize = 12.sp)
+                            cu.createdAt?.toDate()?.let { d ->
+                                Text("• Joined: ${formatter.format(d)}", fontSize = 11.sp, color = ext.subtleText)
+                            }
+                            cu.updatedAt?.toDate()?.let { d ->
+                                Text("• Last Active: ${formatter.format(d)}", fontSize = 11.sp, color = ext.subtleText)
+                            }
+                        }
+                    }
+
+                    Text(
+                        "Enrolled Courses (${studentEnrollments.size + extraLocalBatches.size})",
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 13.sp,
+                        color = EmeraldNeon
+                    )
+                    if (studentEnrollments.isEmpty() && extraLocalBatches.isEmpty()) {
+                        Text("Student has not enrolled in any course yet.", fontSize = 12.sp, color = ext.subtleText)
+                    } else {
+                        studentEnrollments.forEach { enr ->
+                            val courseObj = batches.find { it.cloudId == enr.batchCloudId }
+                            val courseTitle = courseObj?.title ?: enr.batchTitle.ifBlank { enr.batchCloudId }
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = (if (enr.blocked) RoseAlert else EmeraldNeon).copy(alpha = 0.12f),
+                                border = BorderStroke(1.dp, if (enr.blocked) RoseAlert else EmeraldNeon),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(courseTitle, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                                        if (courseObj != null) {
+                                            Text("${courseObj.targetExam} • ${courseObj.teacherName}", fontSize = 11.sp, color = ElectricCyan)
+                                        }
+                                        Text(
+                                            "Enrolled: ${formatter.format(Date(enr.enrolledAt))}",
+                                            fontSize = 10.sp,
+                                            color = ext.subtleText
+                                        )
+                                    }
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text(
+                                            if (enr.blocked) "BLOCKED" else "ACTIVE",
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (enr.blocked) RoseAlert else EmeraldNeon
+                                        )
+                                        Switch(
+                                            checked = !enr.blocked,
+                                            onCheckedChange = { active -> onToggleBlockEnrollment(enr, !active) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        extraLocalBatches.forEach { b ->
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = EmeraldNeon.copy(alpha = 0.12f),
+                                border = BorderStroke(1.dp, EmeraldNeon),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(10.dp)) {
+                                    Text(b.title, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                                    Text("${b.targetExam} • ${b.teacherName} (Synced via Profile)", fontSize = 11.sp, color = ElectricCyan)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = { selectedCloudStudent = null }) { Text("Close") }
+            }
+        )
+    }
+
+    selectedLocalStudent?.let { lu ->
+        AlertDialog(
+            onDismissRequest = { selectedLocalStudent = null },
+            title = { Text(lu.name, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Mobile: +91 ${lu.mobileNumber}")
+                    Text("Target Exam: ${lu.selectedExamId.uppercase()}")
+                    Text("Joined: ${formatter.format(Date(lu.joinedAt))}")
+                }
+            },
+            confirmButton = {
+                Button(onClick = { selectedLocalStudent = null }) { Text("Close") }
+            }
+        )
     }
 }
 

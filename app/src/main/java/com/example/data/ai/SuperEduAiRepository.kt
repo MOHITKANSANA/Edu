@@ -28,7 +28,7 @@ private const val TAG = "SuperEduAiRepo"
 private const val PRIMARY_TIMEOUT_MS = 28_000L
 private const val FALLBACK_TIMEOUT_MS = 38_000L
 
-private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
+private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|500|502|503|504)\\b")
 private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
 private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
     "unavailable",
@@ -40,6 +40,12 @@ private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
     "rate limit",
     "too many requests",
     "deadline exceeded",
+    "timeout",
+    "timed out",
+    "network",
+    "unreachable",
+    "unable to resolve",
+    "failed to connect",
 )
 
 data class MainsPaperQuestion(
@@ -300,7 +306,7 @@ class SuperEduAiRepository {
                 "unsupported" in msg ||
                 "internal" in msg
         }
-        return false
+        return TRANSIENT_SERVER_ERROR_PHRASES.any { it in msg }
     }
 
     private suspend fun <T> runWithFallback(
@@ -415,7 +421,7 @@ class SuperEduAiRepository {
         val seenStems = mutableSetOf<String>()
         var attempts = 0
 
-        while (collected.size < targetTotal && attempts < 5) {
+        while (collected.size < targetTotal && attempts < 6) {
             currentCoroutineContext().ensureActive()
             attempts++
             val remaining = targetTotal - collected.size

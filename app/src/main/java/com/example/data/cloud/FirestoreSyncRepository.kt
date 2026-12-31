@@ -156,14 +156,17 @@ class FirestoreSyncRepository(
             val snap = ref.get().await()
             val safeName = displayName.trim().ifBlank { "Student" }.take(100)
             val safeEmail = email?.trim()?.take(200)?.takeIf { it.isNotEmpty() }
-            val safePhoto = photoUrl?.trim()?.take(600)?.takeIf { it.isNotEmpty() }
+            val safePhoto = photoUrl?.trim()?.take(220_000)?.takeIf { it.isNotEmpty() }
             val safeExam = defaultExamId.takeIf { it in VALID_EXAM_IDS } ?: "ras"
 
             if (!snap.exists()) {
                 val payload = mutableMapOf<String, Any?>(
                     "userId" to uid,
                     "displayName" to safeName,
+                    "nickname" to "",
+                    "district" to "",
                     "email" to safeEmail,
+                    "mobileNumber" to "",
                     "photoUrl" to safePhoto,
                     "selectedExamId" to safeExam,
                     "selectedExamsCsv" to safeExam,
@@ -181,13 +184,18 @@ class FirestoreSyncRepository(
                     created.toObject(CloudUserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                 )
             } else {
+                val existingName = snap.getString("displayName")?.trim().orEmpty()
+                val existingEmail = snap.getString("email")?.trim().orEmpty()
+                val existingPhoto = snap.getString("photoUrl")?.trim().orEmpty()
                 val updatePayload = mutableMapOf<String, Any?>(
-                    "displayName" to safeName,
-                    "email" to safeEmail,
-                    "photoUrl" to safePhoto,
+                    "displayName" to existingName.ifBlank { safeName },
+                    "email" to (existingEmail.ifBlank { safeEmail.orEmpty() }).takeIf { it.isNotEmpty() },
+                    "photoUrl" to (existingPhoto.ifBlank { safePhoto.orEmpty() }).takeIf { it.isNotEmpty() },
                     "updatedAt" to FieldValue.serverTimestamp(),
                 ).filterValues { it != null }
-                ref.update(updatePayload).await()
+                if (existingName.isBlank() || existingEmail.isBlank() || existingPhoto.isBlank()) {
+                    ref.update(updatePayload).await()
+                }
                 Result.success(
                     snap.toObject(CloudUserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                 )
@@ -196,6 +204,45 @@ class FirestoreSyncRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateStudentProfile(
+        displayName: String,
+        nickname: String,
+        district: String,
+        email: String?,
+        mobileNumber: String,
+        photoUrl: String?,
+    ): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+        return try {
+            val uid = requireUserId()
+            val ref = db.collection("users").document(uid)
+            docPath = ref.path
+            val safeName = displayName.trim().ifBlank { "Student" }.take(100)
+            val safeNick = nickname.trim().take(80)
+            val safeDistrict = district.trim().take(80)
+            val safeEmail = email?.trim()?.take(200).orEmpty()
+            val safeMobile = mobileNumber.trim().take(25)
+            val safePhoto = photoUrl?.trim()?.take(220_000).orEmpty()
+            ref.update(
+                mapOf(
+                    "displayName" to safeName,
+                    "nickname" to safeNick,
+                    "district" to safeDistrict,
+                    "email" to safeEmail,
+                    "mobileNumber" to safeMobile,
+                    "photoUrl" to safePhoto,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
             Result.failure(e)
         }
     }

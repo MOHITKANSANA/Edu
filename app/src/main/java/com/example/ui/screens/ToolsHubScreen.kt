@@ -897,13 +897,25 @@ private fun ChallengerDrillScreen(
                     (liveMatch == null || liveMatch?.status == "waiting")
 
                 if (isWaitingForGuest) {
+                    var radarWaitSec by remember(effectiveReady.matchId) { mutableIntStateOf(15) }
+                    LaunchedEffect(effectiveReady.matchId, isWaitingForGuest) {
+                        radarWaitSec = 15
+                        while (radarWaitSec > 0 && isWaitingForGuest) {
+                            delay(1000L)
+                            radarWaitSec -= 1
+                        }
+                        if (isWaitingForGuest && radarWaitSec == 0) {
+                            onSwitchBattleToComputer()
+                        }
+                    }
+
                     Column(
                         modifier = Modifier.fillMaxSize().padding(top = 12.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        Box(modifier = Modifier.fillMaxWidth().height(260.dp), contentAlignment = Alignment.Center) {
-                            Canvas(modifier = Modifier.size(200.dp)) {
+                        Box(modifier = Modifier.fillMaxWidth().height(240.dp), contentAlignment = Alignment.Center) {
+                            Canvas(modifier = Modifier.size(190.dp)) {
                                 val maxR = size.minDimension / 2f
                                 drawCircle(ElectricCyan.copy(alpha = 0.25f), maxR * 0.4f, style = Stroke(2.dp.toPx()))
                                 drawCircle(ElectricCyan.copy(alpha = 0.25f), maxR * 0.7f, style = Stroke(2.dp.toPx()))
@@ -918,15 +930,21 @@ private fun ChallengerDrillScreen(
                             color = EmeraldNeon,
                             fontWeight = FontWeight.ExtraBold
                         )
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = SaffronGold.copy(alpha = 0.18f),
+                            border = BorderStroke(1.dp, SaffronGold.copy(alpha = 0.65f))
+                        ) {
+                            Text(
+                                "Waiting for 2nd Live Player • Computer auto-join in ${radarWaitSec}s",
+                                fontSize = 12.sp,
+                                color = WarmGold,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                            )
+                        }
                         Text(
-                            "Waiting for 2nd Live Player in $activeExamTitle room...",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = ElectricCyan,
-                            fontWeight = FontWeight.Bold,
-                            textAlign = TextAlign.Center
-                        )
-                        Text(
-                            "Dusra student apna app khol kar 'Live 2-Player Battle' dabayega to dono ka real-time match shuru hoga! Ya aap turant Computer se khel sakte hain.",
+                            "2 players online honge to dono ka real-time match chalega — warna ${radarWaitSec}s mein automatically Computer se 30s/Q battle shuru hogi!",
                             fontFamily = DevanagariFontFamily,
                             fontSize = 12.sp,
                             color = ext.subtleText,
@@ -1034,6 +1052,14 @@ private fun ChallengerDrillScreen(
                                         qIndex + 1,
                                         qIndex + 1 >= battleQs.size
                                     )
+                                }
+                                delay(2000L)
+                                if (!showResult) {
+                                    if (qIndex + 1 < battleQs.size) {
+                                        qIndex += 1
+                                    } else {
+                                        showResult = true
+                                    }
                                 }
                             }
                         }
@@ -1207,7 +1233,7 @@ private fun ChallengerDrillScreen(
 
                                     if (userLockedThisQ) {
                                         if (timedOutThisQ) {
-                                            Text("⏱️ 30s Time Up! Sahi uttar highlight kiya gaya hai.", fontFamily = DevanagariFontFamily, fontSize = 12.sp, color = RoseAlert, fontWeight = FontWeight.Bold)
+                                            Text("⏱️ 30s Time Up! Auto-next in 2s...", fontFamily = DevanagariFontFamily, fontSize = 12.sp, color = RoseAlert, fontWeight = FontWeight.Bold)
                                         }
                                         if (q.explanation.isNotBlank()) {
                                             Text(q.explanation, fontFamily = DevanagariFontFamily, fontSize = 12.sp, color = WarmGold)

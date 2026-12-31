@@ -81,7 +81,7 @@ object RedPenAnnotator {
         canvas.drawLine(w * 0.09f, h * 0.02f, w * 0.09f, h * 0.92f, thinStroke)
         thinStroke.alpha = 255
 
-        // Draw each Gemini-guided red-pen annotation
+        // Draw each AI-guided red-pen annotation
         annotations.take(8).forEach { ann ->
             val cx = (ann.x.coerceIn(0.10f, 0.86f)) * w
             val cy = (ann.y.coerceIn(0.15f, 0.84f)) * h

@@ -28,9 +28,10 @@ import androidx.room.RoomDatabase
         CourseDoubtEntity::class,
         TestSeriesEntity::class,
         SeriesTestEntity::class,
-        SeriesQuestionEntity::class
+        SeriesQuestionEntity::class,
+        FlowchartProgressEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 abstract class SuperEduDatabase : RoomDatabase() {
