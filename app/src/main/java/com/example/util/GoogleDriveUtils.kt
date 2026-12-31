@@ -54,4 +54,15 @@ object GoogleDriveUtils {
         val driveId = extractDriveFileId(url)
         return if (driveId != null) "https://drive.google.com/file/d/$driveId/view?usp=sharing" else url
     }
+
+    fun toDirectDownloadPdfUrl(rawUrl: String): String? {
+        val url = rawUrl.trim()
+        if (!hasRemotePdf(url)) return null
+        val driveId = extractDriveFileId(url)
+        return if (driveId != null) {
+            "https://drive.google.com/uc?export=download&id=$driveId"
+        } else {
+            url
+        }
+    }
 }

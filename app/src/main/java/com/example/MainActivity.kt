@@ -226,6 +226,7 @@ private fun AuthenticatedSuperEduHost(
 
     LaunchedEffect(Unit) {
         AppNotificationHelper.ensureChannel(context)
+        com.example.util.BroadcastSyncJobService.schedule(context)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(
                 context,
@@ -270,7 +271,10 @@ private fun AuthenticatedSuperEduHost(
                             context = app,
                             notificationId = (n.cloudId.hashCode()).takeIf { it != 0 } ?: n.id.toInt(),
                             title = n.title,
-                            body = n.message
+                            body = n.message,
+                            imageUrl = n.imageUrl,
+                            linkUrl = n.linkUrl,
+                            isWelcome = n.notifType.equals("welcome", ignoreCase = true)
                         )
                     }
                 )
@@ -394,6 +398,10 @@ private fun SuperEduApp(
     val flowchartReadIds by vm.flowchartReadIds.collectAsStateWithLifecycle()
     val flowchartBookmarkedIds by vm.flowchartBookmarkedIds.collectAsStateWithLifecycle()
     val homeConfig by vm.homeConfig.collectAsStateWithLifecycle()
+    val uiOverrides = remember(homeConfig?.tileOverridesJson) {
+        com.example.util.AppUiOverrides.fromJson(homeConfig?.tileOverridesJson)
+    }
+    var showAppCustomizer by remember { mutableStateOf(false) }
     val battleSessionState by vm.battleSessionState.collectAsStateWithLifecycle()
 
     LaunchedEffect(statusToast) {
@@ -479,6 +487,13 @@ private fun SuperEduApp(
                     }
                 )
             }
+            showAppCustomizer -> {
+                AppCustomizerScreen(
+                    currentConfig = homeConfig,
+                    onSave = vm::saveHomeConfig,
+                    onBack = { showAppCustomizer = false }
+                )
+            }
             showAdminPanel -> {
                 AdminPanelScreen(
                     users = allUsers,
@@ -539,7 +554,10 @@ private fun SuperEduApp(
                     onOpenGalleryVideoTrial = {
                         galleryOpenedFromAdminPanel = true
                         showGalleryVideoTrial = true
-                    }
+                    },
+                    homeConfig = homeConfig,
+                    onSaveHomeConfig = vm::saveHomeConfig,
+                    onOpenAppCustomizer = { showAppCustomizer = true }
                 )
             }
             showMainsEvalScreen -> {
@@ -761,28 +779,43 @@ private fun SuperEduApp(
                                                 },
                                                 modifier = Modifier.testTag("drawer_edit_profile_btn")
                                             )
+                                            val dHome = uiOverrides.sidebarItem("home", "Home Dashboard", "home")
+                                            val dBatches = uiOverrides.sidebarItem("batches", "Free Batches & Classes", "play")
+                                            val dMains = uiOverrides.sidebarItem("mains_eval", "RAS Red-Pen Copy Checker", "edit_note")
+                                            val dTrick = uiOverrides.sidebarItem("trick_maker", "AI Trick Maker", "brain")
+                                            val dOmr = uiOverrides.sidebarItem("omr", "Pink OMR Studio (Live)", "grid")
+                                            val dFlow = uiOverrides.sidebarItem("flowcharts", "156 Flowcharts & Short Notes", "tree")
+                                            val dTools = uiOverrides.sidebarItem("smart_tools", "Smart Tools & 1v1 Battle", "spark")
+                                            val dVault = uiOverrides.sidebarItem("vault", "E-Library & Saved Vault", "bookmarks")
+                                            val dNotif = uiOverrides.sidebarItem("notifications", "Notifications", "bell")
+                                            val dExams = uiOverrides.sidebarItem("exams", "Switch Streams", "tune")
+                                            val dTheme = uiOverrides.sidebarItem("theme", "Theme", "theme")
+                                            val dAffairs = uiOverrides.sidebarItem("affairs", "Daily Current Affairs", "news")
+                                            val dTests = uiOverrides.sidebarItem("test_series", "Test Series", "quiz")
+                                            val dLogout = uiOverrides.sidebarItem("logout", "Sign Out", "logout")
+
                                             NavigationDrawerItem(
-                                                label = { Text("Home Dashboard") },
-                                                icon = { Icon(Icons.Filled.Home, contentDescription = null) },
+                                                label = { Text(dHome.label) },
+                                                icon = { com.example.ui.components.SmartIconView(dHome.imageUrl, com.example.util.resolveAppIcon(dHome.iconKey, Icons.Filled.Home), null, LocalContentColor.current, Modifier.size(22.dp)) },
                                                 selected = selectedTab == MainTab.HOME,
                                                 onClick = { vm.selectTab(MainTab.HOME); drawerScope.launch { drawerState.close() } }
                                             )
                                             NavigationDrawerItem(
-                                                label = { Text("Free Batches & Classes") },
-                                                icon = { Icon(Icons.Filled.PlayCircleFilled, contentDescription = null, tint = EmeraldNeon) },
+                                                label = { Text(dBatches.label) },
+                                                icon = { com.example.ui.components.SmartIconView(dBatches.imageUrl, com.example.util.resolveAppIcon(dBatches.iconKey, Icons.Filled.PlayCircleFilled), null, EmeraldNeon, Modifier.size(22.dp)) },
                                                 selected = selectedTab == MainTab.BATCHES,
                                                 onClick = { vm.selectTab(MainTab.BATCHES); drawerScope.launch { drawerState.close() } }
                                             )
                                             NavigationDrawerItem(
-                                                label = { Text("RAS Red-Pen Copy Checker") },
-                                                icon = { Icon(Icons.Filled.EditNote, contentDescription = null, tint = Color(0xFFDC2626)) },
+                                                label = { Text(dMains.label) },
+                                                icon = { com.example.ui.components.SmartIconView(dMains.imageUrl, com.example.util.resolveAppIcon(dMains.iconKey, Icons.Filled.EditNote), null, Color(0xFFDC2626), Modifier.size(22.dp)) },
                                                 selected = false,
                                                 onClick = { vm.setShowMainsEval(true); drawerScope.launch { drawerState.close() } },
                                                 modifier = Modifier.testTag("drawer_mains_eval_btn")
                                             )
                                             NavigationDrawerItem(
-                                                label = { Text("AI Trick Maker") },
-                                                icon = { Icon(Icons.Filled.Psychology, contentDescription = null, tint = Color(0xFFEC4899)) },
+                                                label = { Text(dTrick.label) },
+                                                icon = { com.example.ui.components.SmartIconView(dTrick.imageUrl, com.example.util.resolveAppIcon(dTrick.iconKey, Icons.Filled.Psychology), null, Color(0xFFEC4899), Modifier.size(22.dp)) },
                                                 selected = selectedTab == MainTab.TOOLS && showSmartTools && toolDestination == ToolDestination.TRICK_MAKER,
                                                 onClick = {
                                                     showSmartTools = true
@@ -792,74 +825,74 @@ private fun SuperEduApp(
                                                 modifier = Modifier.testTag("drawer_trick_maker_btn")
                                             )
                                             NavigationDrawerItem(
-                                                label = { Text("Pink OMR Studio (Live)") },
-                                                icon = { Icon(Icons.Filled.GridOn, contentDescription = null, tint = Color(0xFFEC4899)) },
+                                                label = { Text(dOmr.label) },
+                                                icon = { com.example.ui.components.SmartIconView(dOmr.imageUrl, com.example.util.resolveAppIcon(dOmr.iconKey, Icons.Filled.GridOn), null, Color(0xFFEC4899), Modifier.size(22.dp)) },
                                                 selected = false,
                                                 onClick = { vm.openOmrShortcut(); drawerScope.launch { drawerState.close() } }
                                             )
                                             NavigationDrawerItem(
-                                                label = { Text("156 Flowcharts & Short Notes") },
-                                                icon = { Icon(Icons.Filled.AccountTree, contentDescription = null, tint = SaffronGold) },
+                                                label = { Text(dFlow.label) },
+                                                icon = { com.example.ui.components.SmartIconView(dFlow.imageUrl, com.example.util.resolveAppIcon(dFlow.iconKey, Icons.Filled.AccountTree), null, SaffronGold, Modifier.size(22.dp)) },
                                                 selected = selectedTab == MainTab.TOOLS && !showSmartTools,
                                                 onClick = { showSmartTools = false; vm.selectTab(MainTab.TOOLS); drawerScope.launch { drawerState.close() } },
                                                 modifier = Modifier.testTag("drawer_flowcharts_btn")
                                             )
                                             NavigationDrawerItem(
-                                                label = { Text("Smart Tools & 1v1 Battle") },
-                                                icon = { Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = ElectricCyan) },
+                                                label = { Text(dTools.label) },
+                                                icon = { com.example.ui.components.SmartIconView(dTools.imageUrl, com.example.util.resolveAppIcon(dTools.iconKey, Icons.Filled.AutoAwesome), null, ElectricCyan, Modifier.size(22.dp)) },
                                                 selected = selectedTab == MainTab.TOOLS && showSmartTools,
                                                 onClick = { showSmartTools = true; vm.selectTab(MainTab.TOOLS); drawerScope.launch { drawerState.close() } }
                                             )
                                             NavigationDrawerItem(
-                                                label = { Text("E-Library & Saved Vault") },
-                                                icon = { Icon(Icons.Filled.Bookmarks, contentDescription = null) },
+                                                label = { Text(dVault.label) },
+                                                icon = { com.example.ui.components.SmartIconView(dVault.imageUrl, com.example.util.resolveAppIcon(dVault.iconKey, Icons.Filled.Bookmarks), null, LocalContentColor.current, Modifier.size(22.dp)) },
                                                 selected = false,
                                                 onClick = { vm.setShowSavedVault(true); drawerScope.launch { drawerState.close() } }
                                             )
                                             NavigationDrawerItem(
-                                                label = { Text("Notifications (${notifications.size})") },
-                                                icon = { Icon(Icons.Filled.Notifications, contentDescription = null) },
+                                                label = { Text("${dNotif.label} (${notifications.size})") },
+                                                icon = { com.example.ui.components.SmartIconView(dNotif.imageUrl, com.example.util.resolveAppIcon(dNotif.iconKey, Icons.Filled.Notifications), null, LocalContentColor.current, Modifier.size(22.dp)) },
                                                 selected = false,
                                                 onClick = { vm.setShowNotifications(true); drawerScope.launch { drawerState.close() } }
                                             )
                                             NavigationDrawerItem(
-                                                label = { Text("Switch Streams (${activeExams.size})") },
-                                                icon = { Icon(Icons.Filled.Tune, contentDescription = null) },
+                                                label = { Text("${dExams.label} (${activeExams.size})") },
+                                                icon = { com.example.ui.components.SmartIconView(dExams.imageUrl, com.example.util.resolveAppIcon(dExams.iconKey, Icons.Filled.Tune), null, LocalContentColor.current, Modifier.size(22.dp)) },
                                                 selected = false,
                                                 onClick = { vm.openExamChoice(); drawerScope.launch { drawerState.close() } }
                                             )
                                             NavigationDrawerItem(
-                                                label = { Text("Theme: ${themeMode.label}") },
-                                                icon = { Icon(Icons.Filled.Brightness6, contentDescription = null, tint = SaffronGold) },
+                                                label = { Text("${dTheme.label}: ${themeMode.label}") },
+                                                icon = { com.example.ui.components.SmartIconView(dTheme.imageUrl, com.example.util.resolveAppIcon(dTheme.iconKey, Icons.Filled.Brightness6), null, SaffronGold, Modifier.size(22.dp)) },
                                                 selected = false,
                                                 onClick = { vm.cycleThemeMode() }
                                             )
 
                                             NavigationDrawerItem(
-                                                label = { Text("Daily Current Affairs") },
-                                                icon = { Icon(Icons.Filled.Newspaper, contentDescription = null, tint = ElectricCyan) },
+                                                label = { Text(dAffairs.label) },
+                                                icon = { com.example.ui.components.SmartIconView(dAffairs.imageUrl, com.example.util.resolveAppIcon(dAffairs.iconKey, Icons.Filled.Newspaper), null, ElectricCyan, Modifier.size(22.dp)) },
                                                 selected = showCurrentAffairsScreen,
                                                 onClick = { vm.setShowCurrentAffairs(true); drawerScope.launch { drawerState.close() } },
                                                 modifier = Modifier.testTag("drawer_affairs_btn")
                                             )
                                             NavigationDrawerItem(
-                                                label = { Text("Test Series") },
-                                                icon = { Icon(Icons.Filled.Quiz, contentDescription = null, tint = Color(0xFF8B5CF6)) },
+                                                label = { Text(dTests.label) },
+                                                icon = { com.example.ui.components.SmartIconView(dTests.imageUrl, com.example.util.resolveAppIcon(dTests.iconKey, Icons.Filled.Quiz), null, Color(0xFF8B5CF6), Modifier.size(22.dp)) },
                                                 selected = selectedTab == MainTab.TESTS,
                                                 onClick = { vm.selectTab(MainTab.TESTS); drawerScope.launch { drawerState.close() } }
                                             )
 
-                                            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-
-                                            // Admin CMS Panel Entry (Password: Learnx27)
-                                            NavigationDrawerItem(
-                                                label = { Text("Admin CMS Panel", fontWeight = FontWeight.Bold, color = SaffronGold) },
-                                                icon = { Icon(Icons.Filled.AdminPanelSettings, contentDescription = null, tint = SaffronGold) },
-                                                selected = false,
-                                                onClick = { vm.setShowAdminPanel(true); drawerScope.launch { drawerState.close() } },
-                                                modifier = Modifier.testTag("drawer_admin_btn")
-                                            )
                                             if (vm.isRuntimeAdmin) {
+                                                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+
+                                                // Admin CMS Panel Entry (Owner / Admin Only)
+                                                NavigationDrawerItem(
+                                                    label = { Text("Admin CMS Panel", fontWeight = FontWeight.Bold, color = SaffronGold) },
+                                                    icon = { Icon(Icons.Filled.AdminPanelSettings, contentDescription = null, tint = SaffronGold) },
+                                                    selected = false,
+                                                    onClick = { vm.setShowAdminPanel(true); drawerScope.launch { drawerState.close() } },
+                                                    modifier = Modifier.testTag("drawer_admin_btn")
+                                                )
                                                 NavigationDrawerItem(
                                                     label = { Text("Gallery Video Trial (Admin)", fontWeight = FontWeight.SemiBold, color = ElectricCyan) },
                                                     icon = { Icon(Icons.Filled.VideoLibrary, contentDescription = null, tint = ElectricCyan) },
@@ -876,8 +909,8 @@ private fun SuperEduApp(
                                             Spacer(modifier = Modifier.height(10.dp))
 
                                             NavigationDrawerItem(
-                                                label = { Text("Sign Out", color = RoseAlert, fontWeight = FontWeight.SemiBold) },
-                                                icon = { Icon(Icons.Filled.Logout, contentDescription = null, tint = RoseAlert) },
+                                                label = { Text(dLogout.label, color = RoseAlert, fontWeight = FontWeight.SemiBold) },
+                                                icon = { com.example.ui.components.SmartIconView(dLogout.imageUrl, com.example.util.resolveAppIcon(dLogout.iconKey, Icons.Filled.Logout), null, RoseAlert, Modifier.size(22.dp)) },
                                                 selected = false,
                                                 onClick = { drawerScope.launch { drawerState.close() }; onSignOut() },
                                                 modifier = Modifier.testTag("drawer_logout_btn")
@@ -944,7 +977,8 @@ private fun SuperEduApp(
                                                 onOpenFlowcharts = {
                                                     showSmartTools = false
                                                     vm.selectTab(MainTab.TOOLS)
-                                                }
+                                                },
+                                                onOpenCustomizer = { showAppCustomizer = true }
                                             )
                                             MainTab.BATCHES -> BatchesScreen(
                                                 batches = batches,
@@ -1058,6 +1092,7 @@ private fun SuperEduApp(
                                         )
                                         FloatingPillBottomNav(
                                             selectedTab = selectedTab,
+                                            overrides = uiOverrides,
                                             onSelectTab = { tab ->
                                                 if (tab == MainTab.TOOLS && selectedTab != MainTab.TOOLS) {
                                                     showSmartTools = false

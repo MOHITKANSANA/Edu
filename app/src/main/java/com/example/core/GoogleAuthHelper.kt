@@ -89,6 +89,23 @@ fun readAppSigningSha1(context: Context): String? = runCatching {
         .joinToString(":") { "%02X".format(it) }
 }.getOrNull()
 
+fun readAppSigningSha256(context: Context): String? = runCatching {
+    val pm = context.packageManager
+    val sigBytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        val info = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+        val signingInfo = info.signingInfo ?: return null
+        val certs = if (signingInfo.hasMultipleSigners()) signingInfo.apkContentsSigners else signingInfo.signingCertificateHistory
+        certs.firstOrNull()?.toByteArray()
+    } else {
+        @Suppress("DEPRECATION")
+        val info = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES)
+        @Suppress("DEPRECATION")
+        info.signatures?.firstOrNull()?.toByteArray()
+    } ?: return null
+    MessageDigest.getInstance("SHA-256").digest(sigBytes)
+        .joinToString(":") { "%02X".format(it) }
+}.getOrNull()
+
 private fun formatFriendlyAuthError(
     context: Context,
     error: Throwable,

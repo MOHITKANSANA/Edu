@@ -27,7 +27,9 @@ import androidx.compose.ui.unit.sp
 import com.example.BuildConfig
 import com.example.core.getAppCheckDebugToken
 import com.example.core.readAppSigningSha1
+import com.example.core.readAppSigningSha256
 import com.example.ui.theme.*
+import com.google.firebase.appcheck.FirebaseAppCheck
 
 private const val FIREBASE_APPCHECK_URL =
     "https://console.firebase.google.com/project/gen-lang-client-0643892220/appcheck/apps"
@@ -54,7 +56,13 @@ fun AiErrorBannerCard(
     val releaseSha1 = remember(isAppCheck) {
         if (!BuildConfig.DEBUG && isAppCheck) readAppSigningSha1(context) else null
     }
+    val releaseSha256 = remember(isAppCheck) {
+        if (!BuildConfig.DEBUG && isAppCheck) readAppSigningSha256(context) else null
+    }
     var copied by remember { mutableStateOf(false) }
+    var copiedSha256 by remember { mutableStateOf(false) }
+    var liveDiagStatus by remember { mutableStateOf<String?>(null) }
+    var testingToken by remember { mutableStateOf(false) }
 
     GlassCard(
         cornerRadius = 18.dp,
@@ -189,10 +197,10 @@ fun AiErrorBannerCard(
                 }
             } else if (isAppCheck) {
                 Text(
-                    "Release APK me Smart AI Firebase App Check (reCAPTCHA Enterprise) se chalta hai (alag API key secret se nahi). Is Release APK ki signing SHA-1 ko Firebase Console → Project Settings & App Check me verify karein aur phone par internet + Google Play Services active rakhein.",
+                    "Google Login sirf SHA-1 se chalta hai, par Release APK me Smart AI Firebase App Check (reCAPTCHA Enterprise + SHA-256) se verify hota hai.\n1) Firebase Console → Project Settings me neeche wale SHA-1 & SHA-256 dono add karein.\n2) Firebase Console → App Check → Apps → com.aistudio.superedu.kxrvmq me reCAPTCHA Enterprise active check karein.\n3) Google Cloud Console → reCAPTCHA Enterprise key (Android package: com.aistudio.superedu.kxrvmq) me yahi app signature verify karein.\n4) Phone me Internet + updated Google Play Services active rakhein.",
                     fontFamily = DevanagariFontFamily,
-                    fontSize = 12.sp,
-                    lineHeight = 18.sp,
+                    fontSize = 11.5.sp,
+                    lineHeight = 17.sp,
                     color = MaterialTheme.colorScheme.onBackground
                 )
 
@@ -204,12 +212,30 @@ fun AiErrorBannerCard(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "Release SHA-1: $releaseSha1",
+                            text = "Release SHA-1:\n$releaseSha1",
                             fontFamily = FontFamily.Monospace,
-                            fontSize = 11.sp,
+                            fontSize = 10.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = ElectricCyan,
-                            modifier = Modifier.padding(12.dp)
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
+
+                if (!releaseSha256.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color(0xFF0F172A),
+                        border = BorderStroke(1.dp, EmeraldNeon.copy(alpha = 0.5f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Release SHA-256 (App Check):\n$releaseSha256",
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = EmeraldNeon,
+                            modifier = Modifier.padding(10.dp)
                         )
                     }
                 }
@@ -229,36 +255,104 @@ fun AiErrorBannerCard(
                                 contentColor = Color(0xFF1A1000)
                             ),
                             shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f).testTag("copy_release_sha1_btn")
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("copy_release_sha1_btn")
                         ) {
                             Icon(
                                 if (copied) Icons.Filled.Check else Icons.Filled.ContentCopy,
                                 contentDescription = "Copy Release SHA-1",
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(15.dp)
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (copied) "Copied!" else "Copy SHA-1", fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(if (copied) "Copied!" else "Copy SHA-1", fontWeight = FontWeight.ExtraBold, fontSize = 11.sp)
                         }
                     }
-                    OutlinedButton(
-                        onClick = {
-                            runCatching {
-                                context.startActivity(
-                                    Intent(Intent.ACTION_VIEW, Uri.parse(FIREBASE_APPCHECK_URL))
-                                )
-                            }
-                        },
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f).testTag("open_firebase_appcheck_btn")
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.OpenInNew,
-                            contentDescription = "Open Firebase Console",
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Open Console", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    if (!releaseSha256.isNullOrBlank()) {
+                        Button(
+                            onClick = {
+                                clipboard.setText(AnnotatedString(releaseSha256))
+                                copiedSha256 = true
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (copiedSha256) SaffronGold else EmeraldNeon,
+                                contentColor = Color(0xFF052E16)
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("copy_release_sha256_btn")
+                        ) {
+                            Icon(
+                                if (copiedSha256) Icons.Filled.Check else Icons.Filled.ContentCopy,
+                                contentDescription = "Copy Release SHA-256",
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(if (copiedSha256) "Copied!" else "Copy SHA-256", fontWeight = FontWeight.ExtraBold, fontSize = 11.sp)
+                        }
                     }
+                }
+                OutlinedButton(
+                    onClick = {
+                        testingToken = true
+                        liveDiagStatus = "Checking live App Check token..."
+                        FirebaseAppCheck.getInstance().getAppCheckToken(true)
+                            .addOnSuccessListener { result ->
+                                testingToken = false
+                                liveDiagStatus = if (result.token.isNotBlank()) {
+                                    "✓ Token mil gaya (${result.token.take(12)}...). Agar AI abhi bhi fail ho, to Firebase Console → App Check → APIs → Firebase AI Logic → Enforce / reCAPTCHA Enterprise key match check karein."
+                                } else {
+                                    "⚠ Blank token mila. App Check provider verify karein."
+                                }
+                            }
+                            .addOnFailureListener { err ->
+                                testingToken = false
+                                liveDiagStatus = "✗ Live Error: ${err.javaClass.simpleName}: ${err.message}"
+                            }
+                    },
+                    enabled = !testingToken,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("recheck_appcheck_btn")
+                ) {
+                    Text(
+                        if (testingToken) "Testing Token..." else "Test App Check Token Live",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = ElectricCyan
+                    )
+                }
+
+                liveDiagStatus?.let { diag ->
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color(0xFF0F172A),
+                        border = BorderStroke(1.dp, ElectricCyan.copy(alpha = 0.4f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = diag,
+                            fontSize = 11.sp,
+                            color = if (diag.startsWith("✓")) EmeraldNeon else SaffronGold,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse(FIREBASE_APPCHECK_URL))
+                            )
+                        }
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("open_firebase_appcheck_btn")
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.OpenInNew,
+                        contentDescription = "Open Firebase Console",
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Open Firebase App Check Console", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
 

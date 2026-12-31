@@ -1,9 +1,11 @@
 package com.example.ui.screens
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
+import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -12,6 +14,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -40,6 +43,7 @@ import com.example.data.local.QuestionEntity
 import com.example.ui.components.AiErrorBannerCard
 import com.example.ui.components.GlassCard
 import com.example.ui.components.ShimmerBox
+import com.example.ui.components.SmartImage
 import com.example.ui.theme.*
 import com.example.viewmodel.AiDoubtUiState
 
@@ -308,14 +312,27 @@ fun NotificationsSheet(
     notifications: List<com.example.data.local.NotificationEntity>,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
     val ext = LocalSuperEduColors.current
     val timeFmt = remember { java.text.SimpleDateFormat("dd MMM, hh:mm a", java.util.Locale.getDefault()) }
+
+    fun openSafeLink(raw: String) {
+        val trimmed = raw.trim()
+        if (trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true)) {
+            runCatching {
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(trimmed)).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(intent)
+            }
+        }
+    }
 
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = if (ext.isDark) ObsidianSurface else PureWhiteCard) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 240.dp, max = 520.dp)
+                .heightIn(min = 240.dp, max = 560.dp)
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -336,24 +353,64 @@ fun NotificationsSheet(
                     )
                 }
             } else {
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 20.dp)) {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 20.dp)) {
                     items(notifications, key = { it.id }) { n ->
-                        val catColor = when (n.category.lowercase()) {
-                            "live" -> RoseAlert
-                            "omr" -> Color(0xFFEC4899)
-                            "ca" -> SaffronGold
+                        val isWelcome = n.notifType.equals("welcome", ignoreCase = true)
+                        val hasValidLink = n.linkUrl.trim().startsWith("http://", ignoreCase = true) ||
+                            n.linkUrl.trim().startsWith("https://", ignoreCase = true)
+                        val catColor = when {
+                            isWelcome -> SaffronGold
+                            n.category.equals("live", ignoreCase = true) -> RoseAlert
+                            n.category.equals("omr", ignoreCase = true) -> Color(0xFFEC4899)
+                            n.category.equals("ca", ignoreCase = true) -> SaffronGold
                             else -> ElectricCyan
                         }
-                        GlassCard(cornerRadius = 14.dp, borderColor = catColor.copy(alpha = 0.45f), modifier = Modifier.fillMaxWidth()) {
-                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        GlassCard(
+                            cornerRadius = 16.dp,
+                            borderColor = catColor.copy(alpha = 0.5f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(if (hasValidLink) Modifier.clickable { openSafeLink(n.linkUrl) } else Modifier)
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                    Surface(shape = RoundedCornerShape(50), color = catColor.copy(alpha = 0.18f)) {
-                                        Text(n.category.uppercase(), style = MaterialTheme.typography.labelSmall, color = catColor, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp))
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        if (isWelcome) {
+                                            Surface(shape = RoundedCornerShape(50), color = SaffronGold.copy(alpha = 0.22f)) {
+                                                Text("WELCOME", style = MaterialTheme.typography.labelSmall, color = SaffronGold, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp))
+                                            }
+                                        }
+                                        Surface(shape = RoundedCornerShape(50), color = catColor.copy(alpha = 0.18f)) {
+                                            Text(n.category.uppercase(), style = MaterialTheme.typography.labelSmall, color = catColor, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp))
+                                        }
                                     }
                                     Text(timeFmt.format(java.util.Date(n.createdAt)), style = MaterialTheme.typography.labelSmall, color = ext.subtleText)
                                 }
-                                Text(n.title, fontFamily = DevanagariFontFamily, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                if (n.imageUrl.isNotBlank()) {
+                                    SmartImage(
+                                        model = n.imageUrl,
+                                        contentDescription = n.title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(150.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                    )
+                                }
+                                Text(n.title, fontFamily = DevanagariFontFamily, fontWeight = FontWeight.Bold, fontSize = 14.5.sp)
                                 Text(n.message, fontFamily = DevanagariFontFamily, fontSize = 13.sp, color = ext.subtleText)
+                                if (hasValidLink) {
+                                    FilledTonalButton(
+                                        onClick = { openSafeLink(n.linkUrl) },
+                                        shape = RoundedCornerShape(10.dp),
+                                        colors = ButtonDefaults.filledTonalButtonColors(containerColor = ElectricCyan.copy(alpha = 0.18f), contentColor = ElectricCyan),
+                                        modifier = Modifier.heightIn(min = 48.dp).testTag("notification_open_link_${n.id}")
+                                    ) {
+                                        Icon(Icons.Filled.OpenInNew, contentDescription = "Open link", modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Open Link", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                                    }
+                                }
                             }
                         }
                     }

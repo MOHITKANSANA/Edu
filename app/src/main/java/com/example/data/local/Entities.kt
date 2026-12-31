@@ -186,6 +186,9 @@ data class NotificationEntity(
     val title: String,
     val message: String,
     val category: String = "Notice",
+    val imageUrl: String = "",
+    val linkUrl: String = "",
+    val notifType: String = "instant", // "instant" | "welcome"
     val createdAt: Long = System.currentTimeMillis()
 )
 

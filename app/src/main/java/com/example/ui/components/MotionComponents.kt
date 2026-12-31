@@ -303,16 +303,17 @@ fun FloatingDoubtFab(
 fun FloatingPillBottomNav(
     selectedTab: MainTab,
     onSelectTab: (MainTab) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    overrides: com.example.util.AppUiOverrides = com.example.util.AppUiOverrides.EMPTY
 ) {
     val ext = LocalSuperEduColors.current
     val items = remember {
         listOf(
-            Triple(MainTab.HOME, Icons.Filled.Home, Icons.Outlined.Home),
-            Triple(MainTab.BATCHES, Icons.Filled.PlayLesson, Icons.Outlined.PlayLesson),
-            Triple(MainTab.TOOLS, Icons.Filled.AccountTree, Icons.Outlined.AccountTree),
-            Triple(MainTab.LIBRARY, Icons.Filled.LibraryBooks, Icons.Outlined.LibraryBooks),
-            Triple(MainTab.TESTS, Icons.Filled.Quiz, Icons.Outlined.Quiz)
+            Triple(MainTab.HOME, "home", Icons.Filled.Home to Icons.Outlined.Home),
+            Triple(MainTab.BATCHES, "batches", Icons.Filled.PlayLesson to Icons.Outlined.PlayLesson),
+            Triple(MainTab.TOOLS, "tools", Icons.Filled.AccountTree to Icons.Outlined.AccountTree),
+            Triple(MainTab.LIBRARY, "library", Icons.Filled.LibraryBooks to Icons.Outlined.LibraryBooks),
+            Triple(MainTab.TESTS, "tests", Icons.Filled.Quiz to Icons.Outlined.Quiz)
         )
     }
 
@@ -332,8 +333,21 @@ fun FloatingPillBottomNav(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            items.forEach { (tab, filledIcon, outlinedIcon) ->
+            items.forEach { (tab, key, iconPair) ->
                 val isSelected = selectedTab == tab
+                val defaultIconKey = when (key) {
+                    "home" -> "home"
+                    "batches" -> "play_lesson"
+                    "tools" -> "tree"
+                    "library" -> "library"
+                    else -> "quiz"
+                }
+                val ov = overrides.navItem(key, tab.label, defaultIconKey)
+                val resolvedIcon = com.example.util.resolveAppIcon(
+                    ov.iconKey,
+                    if (isSelected) iconPair.first else iconPair.second
+                )
+                val finalIcon = if (ov.iconKey == defaultIconKey && !isSelected) iconPair.second else resolvedIcon
                 val bgBrush = if (isSelected) {
                     Brush.horizontalGradient(listOf(RoyalBlue, CyberViolet))
                 } else {
@@ -345,16 +359,18 @@ fun FloatingPillBottomNav(
                         .clip(RoundedCornerShape(24.dp))
                         .background(bgBrush)
                         .clickable { onSelectTab(tab) }
-                        .padding(horizontal = if (isSelected) 14.dp else 10.dp, vertical = 10.dp)
+                        .padding(horizontal = if (isSelected) 12.dp else 9.dp, vertical = 10.dp)
                         .testTag("nav_${tab.name.lowercase()}"),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    Icon(
-                        imageVector = if (isSelected) filledIcon else outlinedIcon,
-                        contentDescription = tab.label,
+                    SmartIconView(
+                        imageUrl = ov.imageUrl,
+                        fallbackIcon = finalIcon,
+                        contentDescription = ov.label,
                         tint = if (isSelected) Color.White else ext.subtleText,
-                        modifier = Modifier.size(21.dp)
+                        modifier = Modifier.size(if (ov.imageUrl.isNotBlank()) 24.dp else 21.dp),
+                        cornerRadiusDp = 6
                     )
                     AnimatedVisibility(
                         visible = isSelected,
@@ -362,7 +378,7 @@ fun FloatingPillBottomNav(
                         exit = fadeOut(tween(120))
                     ) {
                         Text(
-                            text = tab.label,
+                            text = ov.label,
                             style = MaterialTheme.typography.labelLarge,
                             color = Color.White,
                             maxLines = 1,

@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.cloud.CloudChatMessage
+import com.example.data.cloud.CloudHomeConfig
 import com.example.data.cloud.CloudMainsScorecard
 import com.example.data.cloud.CloudUserProfile
 import com.example.data.local.*
@@ -86,7 +87,7 @@ fun AdminPanelScreen(
     onDeleteRajSlide: (RajasthanSlideEntity) -> Unit = {},
     onRestore50Slides: () -> Unit = {},
     onDeleteScorecard: (String, MainsScorecardEntity?) -> Unit = { _, _ -> },
-    onSendBroadcast: (String, String, String) -> Unit = { _, _, _ -> },
+    onSendBroadcast: (String, String, String, String, String, String) -> Unit = { _, _, _, _, _, _ -> },
     onDeleteNotification: (NotificationEntity) -> Unit = {},
     onDeleteCloudChat: (CloudChatMessage) -> Unit = {},
     onDeleteLocalChat: (ChatMessageEntity) -> Unit = {},
@@ -111,7 +112,10 @@ fun AdminPanelScreen(
     onBulkImportQuestionsJson: (String, String, (String) -> Unit) -> Unit = { _, _, _ -> },
     onSyncAll50Slides: () -> Unit = {},
     isCloudAdminSignedIn: Boolean = true,
-    onOpenGalleryVideoTrial: () -> Unit = {}
+    onOpenGalleryVideoTrial: () -> Unit = {},
+    homeConfig: CloudHomeConfig? = null,
+    onSaveHomeConfig: (String, String, String, String, String, String, String) -> Unit = { _, _, _, _, _, _, _ -> },
+    onOpenAppCustomizer: (() -> Unit)? = null
 ) {
     BackHandler { onBack() }
 
@@ -120,6 +124,7 @@ fun AdminPanelScreen(
     var showPassword by remember { mutableStateOf(false) }
     var passwordError by remember { mutableStateOf(false) }
     var activeTab by remember { mutableIntStateOf(0) }
+    var showHomeEditorDialog by remember { mutableStateOf(false) }
     val ext = LocalSuperEduColors.current
 
     Column(
@@ -268,7 +273,22 @@ fun AdminPanelScreen(
             }
 
             when (activeTab) {
-                0 -> AdminOverviewTab(totalStudents, batches.size, lectures.size, pdfCount, questions.size, lectures.count { it.isCompleted }, onOpenGalleryVideoTrial)
+                0 -> AdminOverviewTab(
+                    userCount = totalStudents,
+                    batchCount = batches.size,
+                    lectureCount = lectures.size,
+                    pdfCount = pdfCount,
+                    quizCount = questions.size,
+                    completedCount = lectures.count { it.isCompleted },
+                    onOpenGalleryVideoTrial = onOpenGalleryVideoTrial,
+                    onOpenHomeEditor = {
+                        if (onOpenAppCustomizer != null) {
+                            onOpenAppCustomizer()
+                        } else {
+                            showHomeEditorDialog = true
+                        }
+                    }
+                )
                 1 -> AdminBatchesTab(batches, enrollments, onSaveBatch, onDeleteBatch, onToggleBlockEnrollment)
                 2 -> AdminLecturesTab(batches, lectures, onSaveLecture, onDeleteLecture)
                 3 -> AdminTestSeriesTab(
@@ -303,6 +323,17 @@ fun AdminPanelScreen(
             }
         }
     }
+
+    if (showHomeEditorDialog) {
+        HomeConfigEditorDialog(
+            currentConfig = homeConfig,
+            onSave = { hb, ht, hs, hubT, hubS, ann, tilesJson ->
+                onSaveHomeConfig(hb, ht, hs, hubT, hubS, ann, tilesJson)
+                showHomeEditorDialog = false
+            },
+            onDismiss = { showHomeEditorDialog = false }
+        )
+    }
 }
 
 @Composable
@@ -313,7 +344,8 @@ private fun AdminOverviewTab(
     pdfCount: Int,
     quizCount: Int,
     completedCount: Int,
-    onOpenGalleryVideoTrial: () -> Unit
+    onOpenGalleryVideoTrial: () -> Unit,
+    onOpenHomeEditor: () -> Unit
 ) {
     val stats = listOf(
         Triple("Local Students", "$userCount", ElectricCyan to RoyalBlue),
@@ -324,6 +356,41 @@ private fun AdminOverviewTab(
         Triple("Completed Classes", "$completedCount", SaffronGold to AmberFire)
     )
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = Color.Transparent,
+                border = BorderStroke(1.dp, SaffronGold.copy(alpha = 0.65f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onOpenHomeEditor)
+                    .testTag("admin_edit_home_screen_card")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Brush.horizontalGradient(listOf(Color(0xFF7C2D12), Color(0xFFB45309), Color(0xFF6D28D9))))
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(46.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color.White.copy(alpha = 0.2f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Filled.DashboardCustomize, contentDescription = null, tint = Color.White, modifier = Modifier.size(26.dp))
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("App Customizer (Home • Footer • Sidebar)", fontWeight = FontWeight.ExtraBold, fontSize = 14.5.sp, color = Color.White)
+                        Text("Rename & pick Gallery icons for Home, 5 Footer tabs & Sidebar", fontSize = 11.sp, color = Color.White.copy(alpha = 0.9f))
+                    }
+                    Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = Color.White)
+                }
+            }
+        }
         item {
             Surface(
                 shape = RoundedCornerShape(20.dp),
@@ -1419,21 +1486,148 @@ private fun AdminAffairsQuestionsTab(
 @Composable
 private fun AdminBroadcastTab(
     notifications: List<NotificationEntity>,
-    onSendBroadcast: (String, String, String) -> Unit,
+    onSendBroadcast: (String, String, String, String, String, String) -> Unit,
     onDeleteNotification: (NotificationEntity) -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var title by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
     var category by remember { mutableStateOf("Live") }
+    var notifType by remember { mutableStateOf("instant") }
+    var imageUrl by remember { mutableStateOf("") }
+    var linkUrl by remember { mutableStateOf("") }
+    var isCompressingImage by remember { mutableStateOf(false) }
     val fmt = remember { SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()) }
+
+    val imagePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            isCompressingImage = true
+            scope.launch {
+                val encoded = ImageDataUtils.uriToCompactDataUri(context, uri, maxDimPx = 720, quality = 68)
+                if (!encoded.isNullOrBlank()) {
+                    imageUrl = encoded
+                }
+                isCompressingImage = false
+            }
+        }
+    }
 
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             GlassCard(cornerRadius = 18.dp, borderColor = RoseAlert.copy(alpha = 0.55f), modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Send Real Phone + In-App Notification", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("Push Notification Composer (Rich Image + Link)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+
+                    // 2 Notification Modes
+                    Text("Notification Mode", style = MaterialTheme.typography.labelMedium, color = ElectricCyan, fontWeight = FontWeight.Bold)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val instantSelected = notifType == "instant"
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (instantSelected) RoseAlert.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.05f),
+                            border = BorderStroke(if (instantSelected) 1.5.dp else 1.dp, if (instantSelected) RoseAlert else Color.White.copy(alpha = 0.16f)),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .clickable { notifType = "instant" }
+                                .testTag("broadcast_mode_instant_btn")
+                        ) {
+                            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                                Text("Instant Push", fontWeight = FontWeight.ExtraBold, fontSize = 12.5.sp, color = if (instantSelected) RoseAlert else Color.White)
+                                Text("All active phones", fontSize = 10.5.sp, color = LocalSuperEduColors.current.subtleText)
+                            }
+                        }
+                        val welcomeSelected = notifType == "welcome"
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (welcomeSelected) SaffronGold.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.05f),
+                            border = BorderStroke(if (welcomeSelected) 1.5.dp else 1.dp, if (welcomeSelected) SaffronGold else Color.White.copy(alpha = 0.16f)),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .clickable { notifType = "welcome" }
+                                .testTag("broadcast_mode_welcome_btn")
+                        ) {
+                            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                                Text("Welcome Alert", fontWeight = FontWeight.ExtraBold, fontSize = 12.5.sp, color = if (welcomeSelected) SaffronGold else Color.White)
+                                Text("New downloads too", fontSize = 10.5.sp, color = LocalSuperEduColors.current.subtleText)
+                            }
+                        }
+                    }
+
+                    Text(
+                        text = if (notifType == "welcome") {
+                            "New students who download & open the app later will automatically see this Welcome alert once."
+                        } else {
+                            "Pushed to all open & background-synced phones (checked every 15 min when closed)."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LocalSuperEduColors.current.subtleText
+                    )
+
                     OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Alert Title") }, placeholder = { Text("e.g., Live RAS Class Starting Now!") }, modifier = Modifier.fillMaxWidth().testTag("broadcast_title_input"))
                     OutlinedTextField(value = message, onValueChange = { message = it }, label = { Text("Message Body") }, minLines = 2, maxLines = 4, modifier = Modifier.fillMaxWidth().testTag("broadcast_message_input"))
+                    OutlinedTextField(
+                        value = linkUrl,
+                        onValueChange = { linkUrl = it },
+                        label = { Text("Target Link URL (Optional)") },
+                        placeholder = { Text("https://youtube.com/... or telegram link") },
+                        leadingIcon = { Icon(Icons.Filled.Link, contentDescription = null, tint = ElectricCyan) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("broadcast_link_input")
+                    )
+
+                    // Image attachment via Photo Picker or direct URL
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedButton(
+                            onClick = {
+                                imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            },
+                            enabled = !isCompressingImage,
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("broadcast_pick_image_btn")
+                        ) {
+                            Icon(Icons.Filled.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(if (isCompressingImage) "Loading..." else "Pick Image")
+                        }
+                        if (imageUrl.isNotBlank()) {
+                            TextButton(
+                                onClick = { imageUrl = "" },
+                                modifier = Modifier.heightIn(min = 48.dp).testTag("broadcast_remove_image_btn")
+                            ) {
+                                Icon(Icons.Filled.Close, contentDescription = "Remove image", tint = RoseAlert, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Remove", color = RoseAlert)
+                            }
+                        }
+                    }
+
+                    if (!imageUrl.startsWith("data:")) {
+                        OutlinedTextField(
+                            value = imageUrl,
+                            onValueChange = { imageUrl = it },
+                            label = { Text("Or Paste Image URL (Optional)") },
+                            placeholder = { Text("https://.../banner.jpg") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth().testTag("broadcast_image_url_input")
+                        )
+                    }
+
+                    if (imageUrl.isNotBlank()) {
+                        SmartImage(
+                            model = imageUrl,
+                            contentDescription = "Notification image preview",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(150.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                        )
+                    }
+
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf("Live", "Notice", "OMR", "CA").forEach { cat ->
                             FilterChip(selected = category == cat, onClick = { category = cat }, label = { Text(cat) })
@@ -1442,28 +1636,70 @@ private fun AdminBroadcastTab(
                     Button(
                         onClick = {
                             if (title.isNotBlank() && message.isNotBlank()) {
-                                onSendBroadcast(title.trim(), message.trim(), category)
-                                title = ""; message = ""
+                                onSendBroadcast(title.trim(), message.trim(), category, imageUrl.trim(), linkUrl.trim(), notifType)
+                                title = ""; message = ""; imageUrl = ""; linkUrl = ""
                             }
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = RoseAlert),
+                        colors = ButtonDefaults.buttonColors(containerColor = if (notifType == "welcome") SaffronGold else RoseAlert),
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth().height(50.dp).testTag("send_broadcast_btn")
                     ) {
-                        Icon(Icons.Filled.NotificationsActive, contentDescription = null, tint = Color.White)
+                        Icon(
+                            if (notifType == "welcome") Icons.Filled.Campaign else Icons.Filled.NotificationsActive,
+                            contentDescription = null,
+                            tint = if (notifType == "welcome") Color(0xFF1A0918) else Color.White
+                        )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Send to All Phones", color = Color.White, fontWeight = FontWeight.ExtraBold)
+                        Text(
+                            if (notifType == "welcome") "Publish Welcome Alert" else "Send to All Phones",
+                            color = if (notifType == "welcome") Color(0xFF1A0918) else Color.White,
+                            fontWeight = FontWeight.ExtraBold
+                        )
                     }
                 }
             }
         }
         items(notifications, key = { it.id }) { n ->
-            GlassCard(cornerRadius = 14.dp, modifier = Modifier.fillMaxWidth()) {
-                Row(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("${n.category.uppercase()} • ${fmt.format(Date(n.createdAt))}", style = MaterialTheme.typography.labelSmall, color = ElectricCyan)
+            val isWelcome = n.notifType.equals("welcome", ignoreCase = true)
+            GlassCard(
+                cornerRadius = 14.dp,
+                borderColor = if (isWelcome) SaffronGold.copy(alpha = 0.45f) else ElectricCyan.copy(alpha = 0.25f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (n.imageUrl.isNotBlank()) {
+                        SmartImage(
+                            model = n.imageUrl,
+                            contentDescription = "Alert banner",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.size(56.dp).clip(RoundedCornerShape(10.dp))
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = if (isWelcome) SaffronGold.copy(alpha = 0.2f) else RoseAlert.copy(alpha = 0.18f)
+                            ) {
+                                Text(
+                                    if (isWelcome) "WELCOME" else "LIVE PUSH",
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = if (isWelcome) SaffronGold else RoseAlert,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                            Text("${n.category.uppercase()} • ${fmt.format(Date(n.createdAt))}", style = MaterialTheme.typography.labelSmall, color = ElectricCyan)
+                        }
                         Text(n.title, fontFamily = DevanagariFontFamily, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                         Text(n.message, fontFamily = DevanagariFontFamily, fontSize = 12.sp, color = LocalSuperEduColors.current.subtleText)
+                        if (n.linkUrl.isNotBlank()) {
+                            Text("🔗 ${n.linkUrl}", fontSize = 11.sp, color = ElectricCyan, maxLines = 1)
+                        }
                     }
                     IconButton(onClick = { onDeleteNotification(n) }) {
                         Icon(Icons.Filled.DeleteOutline, contentDescription = "Delete alert", tint = RoseAlert)

@@ -126,6 +126,9 @@ data class CloudNotification(
     val title: String = "",
     val message: String = "",
     val category: String = "Notice",
+    val imageUrl: String = "",
+    val linkUrl: String = "",
+    val notifType: String = "instant",
     val published: Boolean = true,
     @ServerTimestamp val createdAt: Timestamp? = null,
 )

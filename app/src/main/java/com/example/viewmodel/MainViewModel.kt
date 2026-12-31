@@ -852,25 +852,43 @@ class MainViewModel(
                 }
                 .collect { cloudNotes ->
                     val lastSeenId = themePrefs.lastNotifiedCloudId.first()
+                    val seenWelcomeIds = themePrefs.seenWelcomeNotificationIds.first()
                     val sorted = cloudNotes
                         .filter { it.id.isNotBlank() }
                         .sortedBy { it.createdAt?.toDate()?.time ?: 0L }
-                    var newestNewEntity: NotificationEntity? = null
+                    var newestInstantEntity: NotificationEntity? = null
+                    val pendingWelcomeEntities = mutableListOf<NotificationEntity>()
+                    val newlySeenWelcomeIds = mutableSetOf<String>()
                     sorted.forEach { cn ->
                         val createdMs = cn.createdAt?.toDate()?.time ?: System.currentTimeMillis()
+                        val resolvedType = if (cn.notifType.equals("welcome", ignoreCase = true)) "welcome" else "instant"
                         val entity = NotificationEntity(
                             cloudId = cn.id,
                             title = cn.title,
                             message = cn.message,
                             category = cn.category,
-                            createdAt = createdMs
+                            createdAt = createdMs,
+                            imageUrl = cn.imageUrl,
+                            linkUrl = cn.linkUrl,
+                            notifType = resolvedType
                         )
                         val insertedNew = repository.upsertNotificationFromCloud(cn.id, entity)
-                        if (insertedNew && cn.id != lastSeenId) {
-                            newestNewEntity = entity
+                        if (resolvedType == "welcome") {
+                            if (cn.id !in seenWelcomeIds) {
+                                pendingWelcomeEntities.add(entity)
+                                newlySeenWelcomeIds.add(cn.id)
+                            }
+                        } else if (insertedNew && cn.id != lastSeenId) {
+                            newestInstantEntity = entity
                         }
                     }
-                    newestNewEntity?.let { latest ->
+                    // Deliver welcome alerts automatically to new downloads/users once per device
+                    if (pendingWelcomeEntities.isNotEmpty()) {
+                        val welcomeToShow = pendingWelcomeEntities.last()
+                        onNewBroadcast(welcomeToShow)
+                        themePrefs.markWelcomeNotificationsSeen(newlySeenWelcomeIds)
+                    }
+                    newestInstantEntity?.let { latest ->
                         onNewBroadcast(latest)
                         themePrefs.setLastNotifiedCloudId(latest.cloudId)
                     }
@@ -2616,9 +2634,19 @@ class MainViewModel(
         }
     }
 
-    fun adminSendBroadcast(title: String, message: String, category: String) {
+    fun adminSendBroadcast(
+        title: String,
+        message: String,
+        category: String,
+        imageUrl: String = "",
+        linkUrl: String = "",
+        notifType: String = "instant"
+    ) {
+        val safeType = if (notifType.equals("welcome", ignoreCase = true)) "welcome" else "instant"
+        val cleanImage = imageUrl.trim()
+        val cleanLink = linkUrl.trim()
         val now = System.currentTimeMillis()
-        val dedupeKey = "${title.trim()}|${message.trim()}|${category.trim()}"
+        val dedupeKey = "${title.trim()}|${message.trim()}|${category.trim()}|$safeType|$cleanLink"
         if (dedupeKey == lastBroadcastSentKey && now - lastBroadcastSentAt < 2500L) return
         lastBroadcastSentKey = dedupeKey
         lastBroadcastSentAt = now
@@ -2628,19 +2656,41 @@ class MainViewModel(
         viewModelScope.launch {
             // Mark preId as seen AND save in Room BEFORE Firestore write so listener never fires a 2nd alert
             themePrefs.setLastNotifiedCloudId(preId)
+            if (safeType == "welcome") {
+                themePrefs.markWelcomeNotificationsSeen(setOf(preId))
+            }
             val local = repository.saveNotification(
-                NotificationEntity(cloudId = preId, title = title, message = message, category = category)
+                NotificationEntity(
+                    cloudId = preId,
+                    title = title,
+                    message = message,
+                    category = category,
+                    imageUrl = cleanImage,
+                    linkUrl = cleanLink,
+                    notifType = safeType
+                )
             )
             onNewBroadcast(local)
             if (isTestingMode) {
                 showToast("⚠️ Alert sirf isi phone par dikha! Sabhi phones par push notification bhejne ke liye Google Admin (mohitkansana82@gmail.com) se login karein.")
             } else {
-                cloudRepo.sendBroadcastNotification(title, message, category, forcedDocId = preId)
-                    .onSuccess {
-                        showToast("✓ Broadcast pushed to ALL student phones!")
-                    }.onFailure {
-                        showToast("⚠️ Alert sirf local dikha! Push bhejne ke liye Google Admin (mohitkansana82@gmail.com) se login karein.")
+                cloudRepo.sendBroadcastNotification(
+                    title = title,
+                    message = message,
+                    category = category,
+                    forcedDocId = preId,
+                    imageUrl = cleanImage,
+                    linkUrl = cleanLink,
+                    notifType = safeType
+                ).onSuccess {
+                    if (safeType == "welcome") {
+                        showToast("✓ Welcome alert published! Har naye aur maujooda student phone par dikhega.")
+                    } else {
+                        showToast("✓ Live push broadcast sent to ALL student phones!")
                     }
+                }.onFailure {
+                    showToast("⚠️ Cloud push fail hua! Kripya Google Admin (mohitkansana82@gmail.com) se login aur internet check karein.")
+                }
             }
         }
     }

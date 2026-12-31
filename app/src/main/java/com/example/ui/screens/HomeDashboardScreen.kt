@@ -106,7 +106,8 @@ fun HomeDashboardScreen(
     onNavigateTool: (ToolDestination) -> Unit,
     onOpenOmr: () -> Unit,
     onOpenCurrentAffairs: () -> Unit = {},
-    onOpenFlowcharts: () -> Unit = {}
+    onOpenFlowcharts: () -> Unit = {},
+    onOpenCustomizer: (() -> Unit)? = null
 ) {
     val ext = LocalSuperEduColors.current
     var showEditHomeDialog by remember { mutableStateOf(false) }
@@ -181,14 +182,18 @@ fun HomeDashboardScreen(
         val key = tileOverrides.optString("t${idx}_icon").ifBlank { defaultKey }
         return resolveHomeIcon(key, resolveHomeIcon(defaultKey, Icons.Filled.AutoAwesome))
     }
+    fun tileImg(idx: Int): String = tileOverrides.optString("t${idx}_img").trim()
     fun tileColors(idx: Int): Pair<Color, Color> {
         val cIdx = tileOverrides.optInt("t${idx}_color", idx)
         return HOME_COLOR_THEMES[cIdx.mod(HOME_COLOR_THEMES.size)]
     }
 
     val headerIcon = resolveHomeIcon(tileOverrides.optString("header_icon"), Icons.Filled.School)
+    val headerImg = tileOverrides.optString("header_img").trim()
     val hubIcon = resolveHomeIcon(tileOverrides.optString("hub_icon"), Icons.Filled.AutoAwesome)
+    val hubImg = tileOverrides.optString("hub_img").trim()
     val annIcon = resolveHomeIcon(tileOverrides.optString("ann_icon"), Icons.Filled.Campaign)
+    val annImg = tileOverrides.optString("ann_img").trim()
 
     val greetingPrefixText = tileOverrides.optString("greeting_prefix").takeIf { it.isNotBlank() } ?: "नमस्ते"
     val heroBadgeText = homeConfig?.heroBadge?.takeIf { it.isNotBlank() } ?: "SUPER RAS • राजस्थान दर्शन"
@@ -392,11 +397,13 @@ fun HomeDashboardScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
-                                        Icon(
-                                            headerIcon,
+                                        com.example.ui.components.SmartIconView(
+                                            imageUrl = headerImg,
+                                            fallbackIcon = headerIcon,
                                             contentDescription = null,
                                             tint = WarmGold,
-                                            modifier = Modifier.size(12.dp)
+                                            modifier = Modifier.size(if (headerImg.isNotBlank()) 16.dp else 12.dp),
+                                            cornerRadiusDp = 4
                                         )
                                         val pillLabel = if (selectedExams.size > 1) {
                                             "${activeExam.shortBadge} +${selectedExams.size - 1} ▾"
@@ -510,16 +517,18 @@ fun HomeDashboardScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(
-                            annIcon,
+                        com.example.ui.components.SmartIconView(
+                            imageUrl = annImg,
+                            fallbackIcon = annIcon,
                             contentDescription = "Announcement",
                             tint = glowColor1,
                             modifier = Modifier
-                                .size(22.dp)
+                                .size(if (annImg.isNotBlank()) 28.dp else 22.dp)
                                 .graphicsLayer {
                                     scaleX = badgePulse
                                     scaleY = badgePulse
-                                }
+                                },
+                            cornerRadiusDp = 6
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             if (!homeConfig?.heroTitle.isNullOrBlank()) {
@@ -649,16 +658,18 @@ fun HomeDashboardScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(
-                        hubIcon,
+                    com.example.ui.components.SmartIconView(
+                        imageUrl = hubImg,
+                        fallbackIcon = hubIcon,
                         contentDescription = null,
                         tint = glowColor1,
                         modifier = Modifier
-                            .size(22.dp)
+                            .size(if (hubImg.isNotBlank()) 26.dp else 22.dp)
                             .graphicsLayer {
                                 scaleX = badgePulse
                                 scaleY = badgePulse
-                            }
+                            },
+                        cornerRadiusDp = 6
                     )
                     Text(
                         text = hubTitleText,
@@ -675,7 +686,9 @@ fun HomeDashboardScreen(
                     )
                     if (isAdmin) {
                         FilledTonalButton(
-                            onClick = { showEditHomeDialog = true },
+                            onClick = {
+                                if (onOpenCustomizer != null) onOpenCustomizer() else showEditHomeDialog = true
+                            },
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                             modifier = Modifier.heightIn(min = 48.dp)
                         ) {
@@ -701,16 +714,16 @@ fun HomeDashboardScreen(
             val (c8a, c8b) = tileColors(8)
             val (c9a, c9b) = tileColors(9)
             val tiles = listOf(
-                BentoTile(tileTitle(0, "My Courses"), tileSub(0, "Enroll Once • Study Forever"), tileIcon(0, "play"), c0a, c0b) { onNavigateTab(MainTab.BATCHES) },
-                BentoTile(tileTitle(1, "Test Series"), tileSub(1, "Live Mocks • Instant Rank"), tileIcon(1, "quiz"), c1a, c1b) { onNavigateTab(MainTab.TESTS) },
-                BentoTile(tileTitle(2, "Daily Current Affairs"), tileSub(2, "Rajasthan • National • Saved"), tileIcon(2, "news"), c2a, c2b) { onOpenCurrentAffairs() },
-                BentoTile(tileTitle(3, "Digital E-Library"), tileSub(3, "PDFs • Audio • Mind Maps"), tileIcon(3, "book"), c3a, c3b) { onNavigateTab(MainTab.LIBRARY) },
-                BentoTile(tileTitle(4, "AI Copy Checker"), tileSub(4, "Red-Pen Mains Marks"), tileIcon(4, "edit_note"), c4a, c4b) { onOpenMainsEval() },
-                BentoTile(tileTitle(5, "AI Trick Maker"), tileSub(5, "Hindi Memory Tricks"), tileIcon(5, "brain"), c5a, c5b) { onNavigateTool(ToolDestination.TRICK_MAKER) },
-                BentoTile(tileTitle(6, "156 Flowcharts"), tileSub(6, "One-by-One Animated Notes"), tileIcon(6, "tree"), c6a, c6b) { onOpenFlowcharts() },
-                BentoTile(tileTitle(7, "Pink OMR Studio"), tileSub(7, "Ink-pen Bubble Sheet"), tileIcon(7, "grid"), c7a, c7b) { onOpenOmr() },
-                BentoTile(tileTitle(8, "AI Test Generator"), tileSub(8, "Smart AI MCQs"), tileIcon(8, "spark"), c8a, c8b) { onNavigateTool(ToolDestination.AI_TEST_GEN) },
-                BentoTile(tileTitle(9, "1v1 Battle & Drills"), tileSub(9, "25–50 AI Qs • 30s Real-Time"), tileIcon(9, "bolt"), c9a, c9b) { onNavigateTool(ToolDestination.CHALLENGER) }
+                BentoTile(tileTitle(0, "My Courses"), tileSub(0, "Enroll Once • Study Forever"), tileIcon(0, "play"), c0a, c0b, tileImg(0)) { onNavigateTab(MainTab.BATCHES) },
+                BentoTile(tileTitle(1, "Test Series"), tileSub(1, "Live Mocks • Instant Rank"), tileIcon(1, "quiz"), c1a, c1b, tileImg(1)) { onNavigateTab(MainTab.TESTS) },
+                BentoTile(tileTitle(2, "Daily Current Affairs"), tileSub(2, "Rajasthan • National • Saved"), tileIcon(2, "news"), c2a, c2b, tileImg(2)) { onOpenCurrentAffairs() },
+                BentoTile(tileTitle(3, "Digital E-Library"), tileSub(3, "PDFs • Audio • Mind Maps"), tileIcon(3, "book"), c3a, c3b, tileImg(3)) { onNavigateTab(MainTab.LIBRARY) },
+                BentoTile(tileTitle(4, "AI Copy Checker"), tileSub(4, "Red-Pen Mains Marks"), tileIcon(4, "edit_note"), c4a, c4b, tileImg(4)) { onOpenMainsEval() },
+                BentoTile(tileTitle(5, "AI Trick Maker"), tileSub(5, "Hindi Memory Tricks"), tileIcon(5, "brain"), c5a, c5b, tileImg(5)) { onNavigateTool(ToolDestination.TRICK_MAKER) },
+                BentoTile(tileTitle(6, "156 Flowcharts"), tileSub(6, "One-by-One Animated Notes"), tileIcon(6, "tree"), c6a, c6b, tileImg(6)) { onOpenFlowcharts() },
+                BentoTile(tileTitle(7, "Pink OMR Studio"), tileSub(7, "Ink-pen Bubble Sheet"), tileIcon(7, "grid"), c7a, c7b, tileImg(7)) { onOpenOmr() },
+                BentoTile(tileTitle(8, "AI Test Generator"), tileSub(8, "Smart AI MCQs"), tileIcon(8, "spark"), c8a, c8b, tileImg(8)) { onNavigateTool(ToolDestination.AI_TEST_GEN) },
+                BentoTile(tileTitle(9, "1v1 Battle & Drills"), tileSub(9, "25–50 AI Qs • 30s Real-Time"), tileIcon(9, "bolt"), c9a, c9b, tileImg(9)) { onNavigateTool(ToolDestination.CHALLENGER) }
             )
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 tiles.chunked(2).forEachIndexed { rowIdx, pair ->
@@ -876,11 +889,11 @@ private fun HomeColorPickerRow(
 }
 
 @Composable
-private fun HomeConfigEditorDialog(
+fun HomeConfigEditorDialog(
     currentConfig: CloudHomeConfig?,
     onSave: (String, String, String, String, String, String, String) -> Unit,
-    onOpenFlowcharts: () -> Unit,
-    onOpenAdmin: () -> Unit,
+    onOpenFlowcharts: () -> Unit = {},
+    onOpenAdmin: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val existingTiles = remember(currentConfig?.tileOverridesJson) {
@@ -1238,6 +1251,7 @@ private data class BentoTile(
     val icon: ImageVector,
     val colorStart: Color,
     val colorEnd: Color,
+    val customImageUrl: String = "",
     val onClick: () -> Unit
 )
 
@@ -1299,7 +1313,14 @@ private fun BentoCard(
                         .background(Color.White.copy(alpha = 0.24f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(tile.icon, contentDescription = tile.title, tint = Color.White, modifier = Modifier.size(19.dp))
+                    com.example.ui.components.SmartIconView(
+                        imageUrl = tile.customImageUrl,
+                        fallbackIcon = tile.icon,
+                        contentDescription = tile.title,
+                        tint = Color.White,
+                        modifier = Modifier.size(if (tile.customImageUrl.isNotBlank()) 30.dp else 19.dp),
+                        cornerRadiusDp = 8
+                    )
                 }
                 Column {
                     Text(

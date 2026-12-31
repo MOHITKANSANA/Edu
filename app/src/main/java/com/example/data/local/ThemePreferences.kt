@@ -18,6 +18,7 @@ class ThemePreferences(private val context: Context) {
     private val examKey = stringPreferencesKey("selected_exam")
     private val examsCsvKey = stringPreferencesKey("selected_exams_csv")
     private val lastNotifiedKey = stringPreferencesKey("last_notified_cloud_id")
+    private val seenWelcomeIdsKey = stringPreferencesKey("seen_welcome_notification_ids")
     private val cachedUserNameKey = stringPreferencesKey("cached_user_name")
     private val cachedUserNicknameKey = stringPreferencesKey("cached_user_nickname")
     private val cachedUserDistrictKey = stringPreferencesKey("cached_user_district")
@@ -46,6 +47,14 @@ class ThemePreferences(private val context: Context) {
 
     val lastNotifiedCloudId: Flow<String> = context.dataStore.data.map { prefs ->
         prefs[lastNotifiedKey] ?: ""
+    }
+
+    val seenWelcomeNotificationIds: Flow<Set<String>> = context.dataStore.data.map { prefs ->
+        prefs[seenWelcomeIdsKey].orEmpty()
+            .split(",")
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .toSet()
     }
 
     val cachedUserName: Flow<String> = context.dataStore.data.map { prefs ->
@@ -118,6 +127,19 @@ class ThemePreferences(private val context: Context) {
 
     suspend fun setLastNotifiedCloudId(cloudId: String) {
         context.dataStore.edit { it[lastNotifiedKey] = cloudId }
+    }
+
+    suspend fun markWelcomeNotificationsSeen(ids: Collection<String>) {
+        if (ids.isEmpty()) return
+        context.dataStore.edit { prefs ->
+            val current = prefs[seenWelcomeIdsKey].orEmpty()
+                .split(",")
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .toMutableSet()
+            current.addAll(ids.map { it.trim() }.filter { it.isNotBlank() })
+            prefs[seenWelcomeIdsKey] = current.take(100).joinToString(",")
+        }
     }
 
     suspend fun setEnrolledBatchIds(ids: Set<Long>) {

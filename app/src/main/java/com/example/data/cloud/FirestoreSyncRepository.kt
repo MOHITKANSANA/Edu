@@ -754,6 +754,9 @@ class FirestoreSyncRepository(
         title: String,
         message: String,
         category: String = "Notice",
+        imageUrl: String = "",
+        linkUrl: String = "",
+        notifType: String = "instant",
         forcedDocId: String = "",
     ): Result<String> {
         var docPath = "cms_notifications"
@@ -762,12 +765,16 @@ class FirestoreSyncRepository(
             val col = db.collection("cms_notifications")
             val ref = if (forcedDocId.isNotBlank()) col.document(forcedDocId) else col.document()
             docPath = ref.path
+            val safeType = if (notifType == "welcome") "welcome" else "instant"
             ref.set(
                 mapOf(
                     "ownerUid" to uid,
-                    "title" to title.trim().take(160).ifBlank { "SuperEdu Alert" },
+                    "title" to title.trim().take(160).ifBlank { "SUPER RAS Alert" },
                     "message" to message.trim().take(1000).ifBlank { "New update available!" },
                     "category" to category.trim().take(40).ifBlank { "Notice" },
+                    "imageUrl" to imageUrl.trim().take(680_000),
+                    "linkUrl" to linkUrl.trim().take(1000),
+                    "notifType" to safeType,
                     "published" to true,
                     "createdAt" to FieldValue.serverTimestamp(),
                 )
@@ -2076,7 +2083,7 @@ class FirestoreSyncRepository(
                         "hubTitle" to hubTitle.trim().take(100).ifBlank { "Super Hub" },
                         "hubSubtitle" to hubSubtitle.trim().take(100),
                         "announcement" to announcement.trim().take(400),
-                        "tileOverridesJson" to tileOverridesJson.take(8000).ifBlank { "{}" },
+                        "tileOverridesJson" to tileOverridesJson.take(500000).ifBlank { "{}" },
                         "published" to true,
                         "createdAt" to FieldValue.serverTimestamp(),
                         "updatedAt" to FieldValue.serverTimestamp(),
@@ -2091,7 +2098,7 @@ class FirestoreSyncRepository(
                         "hubTitle" to hubTitle.trim().take(100).ifBlank { "Super Hub" },
                         "hubSubtitle" to hubSubtitle.trim().take(100),
                         "announcement" to announcement.trim().take(400),
-                        "tileOverridesJson" to tileOverridesJson.take(8000).ifBlank { "{}" },
+                        "tileOverridesJson" to tileOverridesJson.take(500000).ifBlank { "{}" },
                         "published" to true,
                         "updatedAt" to FieldValue.serverTimestamp(),
                     )

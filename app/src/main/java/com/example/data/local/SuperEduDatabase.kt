@@ -31,7 +31,7 @@ import androidx.room.RoomDatabase
         SeriesQuestionEntity::class,
         FlowchartProgressEntity::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = false
 )
 abstract class SuperEduDatabase : RoomDatabase() {

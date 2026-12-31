@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -41,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -59,9 +61,12 @@ import com.example.ui.components.GlassCard
 import com.example.ui.components.InkDrawingCanvas
 import com.example.ui.components.InkOverlayToolbar
 import com.example.ui.components.InkStroke
+import com.example.ui.components.InkTool
+import com.example.util.InkNotesStore
 import com.example.ui.theme.*
 import com.example.util.GoogleDriveUtils
 import com.example.util.YouTubeUtils
+import kotlinx.coroutines.delay
 import com.example.viewmodel.PlayerEngineMode
 
 private val SPEED_OPTIONS = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f, 2.5f, 3.0f, 4.0f)
@@ -241,6 +246,7 @@ fun VideoPlayerScreen(
     var currentPosSec by remember(lecture.id) { mutableIntStateOf(savedProgress?.lastPositionSec ?: 0) }
     var totalDurationSec by remember(lecture.id) { mutableIntStateOf(lecture.durationSec.coerceAtLeast(0)) }
     var isCompleted by remember(lecture.id, lecture.isCompleted) { mutableStateOf(lecture.isCompleted) }
+    var cropZoomToHideEdge by remember { mutableStateOf(false) }
     var playerErrorText by remember { mutableStateOf<String?>(null) }
     var ytState by remember(lecture.id) { mutableIntStateOf(-1) }
 
@@ -472,13 +478,14 @@ fun VideoPlayerScreen(
                             .fillMaxSize()
                             .graphicsLayer {
                                 if (!isAudioMode) {
-                                    scaleX = 1.18f
-                                    scaleY = 1.18f
+                                    val z = if (cropZoomToHideEdge) 1.12f else 1.0f
+                                    scaleX = z
+                                    scaleY = z
                                 }
                             }
                     )
 
-                    // Zero-Watermark Native Shield (crops edge logos, blocks YouTube tap chrome, covers corner watermark & pause/loading/end cards)
+                    // Slim Watermark Shield (full uncropped video visible, blocks YouTube tap chrome, covers corner watermark & pause/loading/end cards)
                     if (!isAudioMode && playerErrorText == null) {
                         Box(
                             modifier = Modifier
@@ -488,58 +495,58 @@ fun VideoPlayerScreen(
                                     interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                                 ) { togglePlayPause() }
                         ) {
-                            // Solid top edge shield completely hides YouTube channel/title bar & Share chrome
+                            // Ultra-slim top gradient keeps title/head text visible while softening top chrome
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.TopCenter)
                                     .fillMaxWidth()
-                                    .height(46.dp)
+                                    .height(22.dp)
                                     .background(
                                         Brush.verticalGradient(
-                                            listOf(Color(0xFF050814), Color(0xFA050814), Color.Transparent)
+                                            listOf(Color(0xD9050814), Color.Transparent)
                                         )
                                     )
                             )
 
-                            // Bottom edge shield + opaque SUPER RAS corner shield hides YouTube bottom-right watermark
+                            // Ultra-slim bottom gradient avoids covering subtitles or bottom formulas
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
                                     .fillMaxWidth()
-                                    .height(46.dp)
+                                    .height(22.dp)
                                     .background(
                                         Brush.verticalGradient(
-                                            listOf(Color.Transparent, Color(0xFA050814), Color(0xFF050814))
+                                            listOf(Color.Transparent, Color(0xD9050814))
                                         )
                                     )
                             )
                             Surface(
-                                shape = RoundedCornerShape(topStart = 14.dp),
-                                color = Color(0xFF050814),
-                                border = BorderStroke(1.dp, SaffronGold.copy(alpha = 0.7f)),
+                                shape = RoundedCornerShape(topStart = 10.dp),
+                                color = Color(0xF5050814),
+                                border = BorderStroke(1.dp, SaffronGold.copy(alpha = 0.65f)),
                                 modifier = Modifier
                                     .align(Alignment.BottomEnd)
-                                    .widthIn(min = 176.dp)
-                                    .heightIn(min = 46.dp)
+                                    .widthIn(min = 114.dp)
+                                    .heightIn(min = 32.dp)
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.Center
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .size(7.dp)
+                                            .size(6.dp)
                                             .clip(CircleShape)
                                             .background(SaffronGold)
                                     )
-                                    Spacer(Modifier.width(6.dp))
+                                    Spacer(Modifier.width(5.dp))
                                     Text(
                                         text = "SUPER RAS • HD",
                                         color = Color.White,
-                                        fontSize = 10.5.sp,
+                                        fontSize = 9.5.sp,
                                         fontWeight = FontWeight.ExtraBold,
-                                        letterSpacing = 0.6.sp
+                                        letterSpacing = 0.4.sp
                                     )
                                 }
                             }
@@ -756,6 +763,8 @@ fun VideoPlayerScreen(
                     isPlaying = isPlaying,
                     isMuted = isMuted,
                     isFullscreen = isFullscreen,
+                    isZoomed = cropZoomToHideEdge,
+                    showZoomToggle = videoId != null,
                     speed = speed,
                     currentSec = currentPosSec,
                     totalSec = totalDurationSec,
@@ -765,6 +774,7 @@ fun VideoPlayerScreen(
                     onSeekFwd10 = { seekToSec(currentPosSec + 10) },
                     onSeekTo = ::seekToSec,
                     onToggleMute = ::toggleMute,
+                    onToggleZoom = { cropZoomToHideEdge = !cropZoomToHideEdge },
                     onToggleFullscreen = { isFullscreen = !isFullscreen },
                     onToggleSpeedRow = { showSpeedRow = !showSpeedRow },
                     onSelectSpeed = { applySpeed(it); showSpeedRow = false }
@@ -814,6 +824,8 @@ private fun NativeVideoControlsStrip(
     isPlaying: Boolean,
     isMuted: Boolean,
     isFullscreen: Boolean,
+    isZoomed: Boolean = false,
+    showZoomToggle: Boolean = false,
     speed: Float,
     currentSec: Int,
     totalSec: Int,
@@ -823,6 +835,7 @@ private fun NativeVideoControlsStrip(
     onSeekFwd10: () -> Unit,
     onSeekTo: (Int) -> Unit,
     onToggleMute: () -> Unit,
+    onToggleZoom: () -> Unit = {},
     onToggleFullscreen: () -> Unit,
     onToggleSpeedRow: () -> Unit,
     onSelectSpeed: (Float) -> Unit
@@ -889,6 +902,25 @@ private fun NativeVideoControlsStrip(
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (showZoomToggle) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (isZoomed) SaffronGold.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.12f),
+                            border = BorderStroke(1.dp, if (isZoomed) SaffronGold else Color.White.copy(alpha = 0.35f)),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clickable(onClick = onToggleZoom)
+                                .testTag("video_fit_zoom_btn")
+                        ) {
+                            Text(
+                                text = if (isZoomed) "Zoom" else "Full",
+                                color = if (isZoomed) WarmGold else Color.White,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
                     Surface(
                         shape = RoundedCornerShape(8.dp),
                         color = if (speed > 2f) Color(0xFFEC4899) else ElectricCyan.copy(alpha = 0.2f),
@@ -1156,18 +1188,43 @@ private fun Player2TheaterWorkspace(
     }
     var activeTab by remember(hasPdf) { mutableIntStateOf(0) }
 
-    // Retain student strokes while listening
+    // Retain student strokes & page height permanently on device
+    val padContext = LocalContext.current
+    val padKey = remember(lecture.id) { "lecture_pad_${lecture.id}" }
     val strokes = remember(lecture.id) { mutableStateListOf<InkStroke>() }
+    var pageHeightDp by remember(lecture.id) { mutableIntStateOf(920) }
     var penColor by remember { mutableStateOf(Color(0xFFFDE047)) }
-    var isHighlighter by remember { mutableStateOf(false) }
+    var activeTool by remember { mutableStateOf(InkTool.PEN) }
+    var saveFeedback by remember { mutableStateOf<String?>(null) }
+    val padScrollState = rememberScrollState()
     val palette = remember {
         listOf(
             Color(0xFFFDE047) to "Yellow",
             Color(0xFF38BDF8) to "Cyan",
             Color(0xFF4ADE80) to "Green",
             Color(0xFFFB7185) to "Pink",
+            Color(0xFFEF4444) to "Red",
             Color.White to "White"
         )
+    }
+
+    LaunchedEffect(padKey) {
+        val loaded = InkNotesStore.loadPad(padContext, padKey)
+        strokes.clear()
+        strokes.addAll(loaded.strokes)
+        pageHeightDp = loaded.pageHeightDp.coerceAtLeast(920)
+    }
+
+    LaunchedEffect(saveFeedback) {
+        if (saveFeedback != null) {
+            delay(1600)
+            saveFeedback = null
+        }
+    }
+
+    fun persistPad(showBadge: Boolean = false) {
+        InkNotesStore.savePad(padContext, padKey, strokes.toList(), pageHeightDp)
+        if (showBadge) saveFeedback = "Saved ✓"
     }
 
     Column(modifier = modifier) {
@@ -1186,45 +1243,115 @@ private fun Player2TheaterWorkspace(
                 Column(modifier = Modifier.weight(1f).fillMaxWidth().background(Color(0xFF0C1224))) {
                     InkOverlayToolbar(
                         activeColor = penColor,
-                        isHighlighter = isHighlighter,
+                        isHighlighter = activeTool == InkTool.HIGHLIGHTER,
                         colors = palette,
-                        strokeWidth = if (isHighlighter) 26f else 6f,
+                        strokeWidth = if (activeTool == InkTool.HIGHLIGHTER) 28f else 6f,
                         canUndo = strokes.isNotEmpty(),
+                        activeTool = activeTool,
+                        showScrollTool = true,
+                        onToolChange = { activeTool = it },
                         onColorChange = { penColor = it },
-                        onToggleHighlighter = { isHighlighter = it },
-                        onStrokeWidthChange = {},
-                        onUndo = { if (strokes.isNotEmpty()) strokes.removeAt(strokes.lastIndex) },
-                        onClear = { strokes.clear() },
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        onToggleHighlighter = { hl -> activeTool = if (hl) InkTool.HIGHLIGHTER else InkTool.PEN },
+                        onUndo = {
+                            if (strokes.isNotEmpty()) {
+                                strokes.removeAt(strokes.lastIndex)
+                                persistPad(showBadge = false)
+                            }
+                        },
+                        onClear = {
+                            strokes.clear()
+                            pageHeightDp = 920
+                            persistPad(showBadge = false)
+                        },
+                        onSave = { persistPad(showBadge = true) },
+                        saveStatusLabel = saveFeedback,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
                     )
-                    Box(
+                    // Scrollable & Auto-Extending Long Notebook Page ("पेज नीचे होता जाए")
+                    Column(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(16.dp))
-                            .background(Color(0xFF0F172A))
+                            .verticalScroll(padScrollState, enabled = activeTool == InkTool.SCROLL)
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        if (strokes.isEmpty()) {
-                            Text(
-                                text = "Upar lecture sunte rahiye aur yaha finger/stylus se likhiye...",
-                                color = Color.White.copy(alpha = 0.28f),
-                                fontSize = 13.sp,
-                                modifier = Modifier.align(Alignment.Center).padding(24.dp)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(pageHeightDp.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .border(
+                                    width = if (activeTool == InkTool.ERASER) 1.5.dp else 1.dp,
+                                    color = if (activeTool == InkTool.ERASER) RoseAlert.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.14f),
+                                    shape = RoundedCornerShape(16.dp)
+                                )
+                                .background(Color(0xFF0F172A))
+                        ) {
+                            if (strokes.isEmpty()) {
+                                Text(
+                                    text = "Upar lecture sunte rahiye aur yaha finger/stylus se likhiye...\nDuster se mita sakte hain aur Save par click karke hamesha save rakhein!",
+                                    color = Color.White.copy(alpha = 0.30f),
+                                    fontSize = 12.5.sp,
+                                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 60.dp, start = 24.dp, end = 24.dp)
+                                )
+                            }
+                            InkDrawingCanvas(
+                                strokes = strokes,
+                                activeColor = penColor,
+                                strokeWidth = if (activeTool == InkTool.HIGHLIGHTER) 28f else 6f,
+                                alpha = if (activeTool == InkTool.HIGHLIGHTER) 0.38f else 0.96f,
+                                enabled = activeTool != InkTool.SCROLL,
+                                isEraserMode = activeTool == InkTool.ERASER,
+                                eraserRadiusPx = 46f,
+                                normalizeCoordinates = true,
+                                showNotebookLines = true,
+                                onStrokesChanged = { persistPad(showBadge = false) },
+                                onNearBottom = {
+                                    // Auto-extend page downward seamlessly when writing near bottom!
+                                    val prevH = pageHeightDp.toFloat().coerceAtLeast(1f)
+                                    val newH = (pageHeightDp + 480).coerceAtMost(12000)
+                                    if (newH > pageHeightDp) {
+                                        val ratio = prevH / newH.toFloat()
+                                        for (i in strokes.indices) {
+                                            val s = strokes[i]
+                                            if (s.isNormalized) {
+                                                strokes[i] = s.copy(points = s.points.map { Offset(it.x, it.y * ratio) })
+                                            }
+                                        }
+                                        pageHeightDp = newH
+                                        persistPad(showBadge = false)
+                                    }
+                                },
+                                modifier = Modifier.fillMaxSize()
                             )
                         }
-                        InkDrawingCanvas(
-                            strokes = strokes,
-                            activeColor = penColor,
-                            strokeWidth = if (isHighlighter) 26f else 6f,
-                            alpha = if (isHighlighter) 0.38f else 0.96f,
-                            enabled = true,
-                            showNotebookLines = true,
-                            modifier = Modifier.fillMaxSize()
-                        )
+                        // Manual + Extend Page button so user can add unlimited downward space anytime
+                        OutlinedButton(
+                            onClick = {
+                                val prevH = pageHeightDp.toFloat().coerceAtLeast(1f)
+                                val newH = (pageHeightDp + 520).coerceAtMost(12000)
+                                if (newH > pageHeightDp) {
+                                    val ratio = prevH / newH.toFloat()
+                                    for (i in strokes.indices) {
+                                        val s = strokes[i]
+                                        if (s.isNormalized) {
+                                            strokes[i] = s.copy(points = s.points.map { Offset(it.x, it.y * ratio) })
+                                        }
+                                    }
+                                    pageHeightDp = newH
+                                    persistPad(showBadge = false)
+                                }
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("pad_extend_page_btn")
+                        ) {
+                            Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Extend Page Down (+Page) • ${pageHeightDp}dp", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Spacer(Modifier.height(10.dp))
                     }
-                    Spacer(Modifier.height(6.dp))
                 }
             }
             "PDF" -> CleanEmbeddedPdfPane(
@@ -1505,7 +1632,7 @@ private fun YouTubeSuperRasWebView(
           <style>
             * { margin:0; padding:0; box-sizing:border-box; }
             html, body { width:100%; height:100%; background:#000; overflow:hidden; }
-            #player, #player iframe, iframe { width:108vw; height:108vh; margin-left:-4vw; margin-top:-4vh; display:block; border:0; background:#000; visibility:visible; opacity:1; pointer-events:none !important; }
+            #player, #player iframe, iframe { width:100vw; height:100vh; margin-left:0; margin-top:0; display:block; border:0; background:#000; visibility:visible; opacity:1; pointer-events:none !important; }
             /* Hide YouTube popout logo/watermark edge */
             .ytp-watermark, .ytp-youtube-button, .ytp-title, .ytp-title-link, .ytp-chrome-top, .ytp-pause-overlay, .ytp-ce-element, .ytp-show-cards-title, .ytp-gradient-top, .ytp-gradient-bottom, a[href*="youtube.com"] { display:none !important; opacity:0 !important; pointer-events:none !important; visibility:hidden !important; }
           </style>
@@ -1524,10 +1651,10 @@ private fun YouTubeSuperRasWebView(
               try {
                 var iframes = document.querySelectorAll('iframe');
                 for (var i = 0; i < iframes.length; i++) {
-                  iframes[i].style.width = '108vw';
-                  iframes[i].style.height = '108vh';
-                  iframes[i].style.marginLeft = '-4vw';
-                  iframes[i].style.marginTop = '-4vh';
+                  iframes[i].style.width = '100vw';
+                  iframes[i].style.height = '100vh';
+                  iframes[i].style.marginLeft = '0';
+                  iframes[i].style.marginTop = '0';
                   iframes[i].style.pointerEvents = 'none';
                   iframes[i].style.display = 'block';
                   iframes[i].style.visibility = 'visible';
