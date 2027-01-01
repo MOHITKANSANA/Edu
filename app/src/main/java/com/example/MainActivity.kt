@@ -425,6 +425,35 @@ private fun SuperEduApp(
     DisposableEffect(trustController) {
         onDispose { trustController.dispose() }
     }
+    val paymentController = remember(currentUid, vm.isRuntimeAdmin) {
+        com.example.viewmodel.UniversalPaymentController(
+            context = proContext.applicationContext,
+            currentUid = currentUid,
+            isAdmin = vm.isRuntimeAdmin,
+            onToast = { msg -> vm.showToast(msg) }
+        )
+    }
+    DisposableEffect(paymentController) {
+        onDispose { paymentController.dispose() }
+    }
+    val paymentConfig by paymentController.config.collectAsStateWithLifecycle()
+    val paymentOrders by paymentController.orders.collectAsStateWithLifecycle()
+    val paymentBusy by paymentController.busy.collectAsStateWithLifecycle()
+    var activePaymentRequest by remember { mutableStateOf<com.example.data.cloud.PaymentRequest?>(null) }
+    LaunchedEffect(paymentOrders, batches, currentUid, enrolledBatchIds) {
+        if (currentUid.isBlank()) return@LaunchedEffect
+        val approvedKeys = paymentOrders
+            .filter { it.studentUid == currentUid && it.itemType == "BATCH" && it.status == "APPROVED" }
+            .map { it.itemKey }
+            .toSet()
+        if (approvedKeys.isEmpty()) return@LaunchedEffect
+        batches.forEach { batch ->
+            val key = com.example.data.cloud.PaymentConfig.keyForBatch(batch.cloudId, batch.id)
+            if (key in approvedKeys && batch.id !in enrolledBatchIds) {
+                vm.enrollInCourse(batch)
+            }
+        }
+    }
     val schExams by trustController.exams.collectAsStateWithLifecycle()
     val schRegs by trustController.registrations.collectAsStateWithLifecycle()
     val schAttempts by trustController.attempts.collectAsStateWithLifecycle()
@@ -543,7 +572,10 @@ private fun SuperEduApp(
                         if (match != null) vm.enrollInCourse(match)
                     },
                     onToast = vm::showToast,
-                    onBack = { showScholarshipScreen = false }
+                    onBack = { showScholarshipScreen = false },
+                    fallbackUpiId = paymentConfig.upiId,
+                    fallbackPayeeName = paymentConfig.payeeName,
+                    fallbackUpiQrDataUrl = paymentConfig.upiQrDataUrl
                 )
             }
             showProfileStatsScreen -> {
@@ -639,7 +671,9 @@ private fun SuperEduApp(
                     onSaveHomeConfig = vm::saveHomeConfig,
                     onOpenAppCustomizer = { showAppCustomizer = true },
                     proController = null,
-                    trustController = trustController
+                    trustController = trustController,
+                    paymentController = paymentController,
+                    pdfs = pdfLibrary
                 )
             }
             showMainsEvalScreen -> {
@@ -1036,7 +1070,10 @@ private fun SuperEduApp(
                                                 onOpenAdminCms = { vm.setShowAdminPanel(true) },
                                                 onSaveBatch = vm::adminSaveBatch,
                                                 onDeleteBatch = vm::adminDeleteBatch,
-                                                onSaveLecture = { l, addPdf -> vm.adminSaveLecture(l, alsoAddFreePdfToLibrary = addPdf) }
+                                                onSaveLecture = { l, addPdf -> vm.adminSaveLecture(l, alsoAddFreePdfToLibrary = addPdf) },
+                                                paymentConfig = paymentConfig,
+                                                paymentOrders = paymentOrders,
+                                                onRequestPayment = { req -> activePaymentRequest = req }
                                             )
                                             MainTab.TOOLS -> {
                                                 if (!showSmartTools) {
@@ -1107,7 +1144,12 @@ private fun SuperEduApp(
                                                 onOpenFlowcharts = {
                                                     showSmartTools = false
                                                     vm.selectTab(MainTab.TOOLS)
-                                                }
+                                                },
+                                                currentUid = currentUid,
+                                                isAdmin = vm.isRuntimeAdmin,
+                                                paymentConfig = paymentConfig,
+                                                paymentOrders = paymentOrders,
+                                                onRequestPayment = { req -> activePaymentRequest = req }
                                             )
                                             MainTab.TESTS -> TestSeriesScreen(
                                                 testSeriesList = testSeriesList,
@@ -1115,7 +1157,11 @@ private fun SuperEduApp(
                                                 seriesQuestions = seriesQuestionsList,
                                                 isAdmin = vm.isRuntimeAdmin,
                                                 onStartTest = vm::openSeriesTestRunner,
-                                                onOpenAdminTestSeries = { vm.setShowAdminPanel(true) }
+                                                onOpenAdminTestSeries = { vm.setShowAdminPanel(true) },
+                                                currentUid = currentUid,
+                                                paymentConfig = paymentConfig,
+                                                paymentOrders = paymentOrders,
+                                                onRequestPayment = { req -> activePaymentRequest = req }
                                             )
                                         }
                                     }
@@ -1188,6 +1234,33 @@ private fun SuperEduApp(
             NotificationsSheet(
                 notifications = notifications,
                 onDismiss = { vm.setShowNotifications(false) }
+            )
+        }
+
+        activePaymentRequest?.let { req ->
+            val existing = paymentOrders.firstOrNull {
+                it.itemKey == req.itemKey && (currentUid.isBlank() || it.studentUid == currentUid)
+            }
+            com.example.ui.components.UniversalPaymentDialog(
+                request = req,
+                config = paymentConfig,
+                existingOrder = existing,
+                busy = paymentBusy,
+                onSubmitPayment = { utr, shot ->
+                    paymentController.submitOrder(
+                        studentName = studentName,
+                        studentMobile = userMobile,
+                        itemType = req.itemType,
+                        itemKey = req.itemKey,
+                        itemTitle = req.itemTitle,
+                        amountInr = req.amountInr,
+                        utrRef = utr,
+                        screenshotDataUrl = shot,
+                        onDone = { activePaymentRequest = null }
+                    )
+                },
+                onToast = vm::showToast,
+                onDismiss = { activePaymentRequest = null }
             )
         }
 

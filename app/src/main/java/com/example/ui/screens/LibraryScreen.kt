@@ -39,7 +39,12 @@ fun LibraryScreen(
     lectures: List<LectureEntity> = emptyList(),
     enrolledBatchIds: Set<Long> = emptySet(),
     onSelectLecture: (LectureEntity) -> Unit = {},
-    onOpenFlowcharts: () -> Unit = {}
+    onOpenFlowcharts: () -> Unit = {},
+    currentUid: String = "",
+    isAdmin: Boolean = false,
+    paymentConfig: com.example.data.cloud.PaymentConfig = com.example.data.cloud.PaymentConfig(),
+    paymentOrders: List<com.example.data.cloud.PaymentOrder> = emptyList(),
+    onRequestPayment: (com.example.data.cloud.PaymentRequest) -> Unit = {}
 ) {
     var selectedSection by remember { mutableIntStateOf(0) } // 0=My Enrolled, 1=PDF Notes, 2=RBSE vs NCERT, 3=Audio Notes
     var showRbseSide by remember { mutableStateOf(true) }
@@ -143,7 +148,29 @@ fun LibraryScreen(
             }
             1 -> {
                 items(pdfs, key = { it.id }) { pdf ->
-                    PdfCard(pdf = pdf, onDownload = { onDownloadPdf(pdf) })
+                    val payKey = com.example.data.cloud.PaymentConfig.keyForPdf(pdf.id, pdf.title)
+                    val priceInr = paymentConfig.priceFor(payKey)
+                    val payOrder = paymentOrders.firstOrNull {
+                        it.itemKey == payKey && (currentUid.isBlank() || it.studentUid == currentUid)
+                    }
+                    val unlocked = isAdmin || priceInr <= 0 || payOrder?.status == "APPROVED"
+                    PdfCard(
+                        pdf = pdf,
+                        priceInr = priceInr,
+                        paymentStatus = payOrder?.status.orEmpty(),
+                        unlocked = unlocked,
+                        onDownload = { onDownloadPdf(pdf) },
+                        onRequestUnlock = {
+                            onRequestPayment(
+                                com.example.data.cloud.PaymentRequest(
+                                    itemType = "PDF",
+                                    itemKey = payKey,
+                                    itemTitle = pdf.title,
+                                    amountInr = priceInr
+                                )
+                            )
+                        }
+                    )
                 }
             }
             2 -> {
@@ -329,7 +356,14 @@ private fun LibraryLectureRow(
 }
 
 @Composable
-private fun PdfCard(pdf: PdfResourceEntity, onDownload: () -> Unit) {
+private fun PdfCard(
+    pdf: PdfResourceEntity,
+    priceInr: Int = 0,
+    paymentStatus: String = "",
+    unlocked: Boolean = true,
+    onDownload: () -> Unit,
+    onRequestUnlock: () -> Unit = {}
+) {
     var downloading by remember { mutableStateOf(false) }
     var progress by remember { mutableFloatStateOf(if (pdf.isDownloaded) 1f else 0f) }
     val ext = LocalSuperEduColors.current
@@ -349,17 +383,56 @@ private fun PdfCard(pdf: PdfResourceEntity, onDownload: () -> Unit) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Surface(shape = RoundedCornerShape(50), color = EmeraldNeon.copy(alpha = 0.16f)) {
-                        Text("${pdf.subject} • ${pdf.examTag}", style = MaterialTheme.typography.labelSmall, color = EmeraldNeon, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Surface(shape = RoundedCornerShape(50), color = EmeraldNeon.copy(alpha = 0.16f)) {
+                            Text("${pdf.subject} • ${pdf.examTag}", style = MaterialTheme.typography.labelSmall, color = EmeraldNeon, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
+                        }
+                        if (priceInr > 0) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = when {
+                                    unlocked -> EmeraldNeon.copy(alpha = 0.2f)
+                                    paymentStatus == "PENDING" -> SaffronGold.copy(alpha = 0.25f)
+                                    else -> RoseAlert.copy(alpha = 0.22f)
+                                }
+                            ) {
+                                Text(
+                                    when {
+                                        unlocked -> "UNLOCKED ✓"
+                                        paymentStatus == "PENDING" -> "PENDING"
+                                        else -> "₹$priceInr"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = when {
+                                        unlocked -> EmeraldNeon
+                                        paymentStatus == "PENDING" -> WarmGold
+                                        else -> RoseAlert
+                                    },
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
                     }
                     Text(pdf.title, fontFamily = DevanagariFontFamily, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                     Text("${pdf.pages} Pages • Highlightable", style = MaterialTheme.typography.labelSmall, color = ext.subtleText)
                 }
-                IconButton(onClick = { if (!pdf.isDownloaded) downloading = true }) {
+                IconButton(onClick = {
+                    if (!unlocked) onRequestUnlock()
+                    else if (!pdf.isDownloaded) downloading = true
+                }) {
                     Icon(
-                        if (pdf.isDownloaded || progress >= 1f) Icons.Filled.CheckCircle else Icons.Filled.Download,
-                        contentDescription = "Download PDF",
-                        tint = if (pdf.isDownloaded || progress >= 1f) EmeraldNeon else ElectricCyan
+                        when {
+                            !unlocked -> Icons.Filled.Lock
+                            pdf.isDownloaded || progress >= 1f -> Icons.Filled.CheckCircle
+                            else -> Icons.Filled.Download
+                        },
+                        contentDescription = if (!unlocked) "Unlock Paid PDF" else "Download PDF",
+                        tint = when {
+                            !unlocked -> SaffronGold
+                            pdf.isDownloaded || progress >= 1f -> EmeraldNeon
+                            else -> ElectricCyan
+                        }
                     )
                 }
             }

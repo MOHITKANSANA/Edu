@@ -44,7 +44,11 @@ fun TestSeriesScreen(
     seriesQuestions: List<SeriesQuestionEntity>,
     isAdmin: Boolean,
     onStartTest: (SeriesTestEntity) -> Unit,
-    onOpenAdminTestSeries: () -> Unit
+    onOpenAdminTestSeries: () -> Unit,
+    currentUid: String = "",
+    paymentConfig: com.example.data.cloud.PaymentConfig = com.example.data.cloud.PaymentConfig(),
+    paymentOrders: List<com.example.data.cloud.PaymentOrder> = emptyList(),
+    onRequestPayment: (com.example.data.cloud.PaymentRequest) -> Unit = {}
 ) {
     var selectedSeries by remember { mutableStateOf<TestSeriesEntity?>(null) }
 
@@ -225,6 +229,12 @@ fun TestSeriesScreen(
         } else {
             items(testSeriesList, key = { it.id }) { series ->
                 val testCount = seriesTests.count { it.seriesCloudId == series.cloudId }
+                val payKey = com.example.data.cloud.PaymentConfig.keyForSeries(series.cloudId, series.id)
+                val priceInr = paymentConfig.priceFor(payKey)
+                val payOrder = paymentOrders.firstOrNull {
+                    it.itemKey == payKey && (currentUid.isBlank() || it.studentUid == currentUid)
+                }
+                val unlocked = isAdmin || priceInr <= 0 || payOrder?.status == "APPROVED"
                 val animatedBorderBrush = Brush.linearGradient(
                     colors = listOf(
                         Color(0xFF38BDF8).copy(alpha = glowAlpha),
@@ -236,13 +246,25 @@ fun TestSeriesScreen(
                     end = Offset(shimmerShift, 220f)
                 )
 
+                fun openOrPay() {
+                    if (unlocked) selectedSeries = series
+                    else onRequestPayment(
+                        com.example.data.cloud.PaymentRequest(
+                            itemType = "SERIES",
+                            itemKey = payKey,
+                            itemTitle = series.title,
+                            amountInr = priceInr
+                        )
+                    )
+                }
+
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(22.dp))
                         .border(width = 2.dp, brush = animatedBorderBrush, shape = RoundedCornerShape(22.dp))
                         .background(MaterialTheme.colorScheme.surface)
-                        .clickable { selectedSeries = series }
+                        .clickable { openOrPay() }
                 ) {
                     Column {
                         Box(
@@ -293,12 +315,22 @@ fun TestSeriesScreen(
                                 )
                             }
                             Surface(
-                                color = Color(0xFF22C55E),
+                                color = when {
+                                    priceInr > 0 && unlocked -> Color(0xFF22C55E)
+                                    priceInr > 0 && payOrder?.status == "PENDING" -> Color(0xFFF59E0B)
+                                    priceInr > 0 -> Color(0xFFDC2626)
+                                    else -> Color(0xFF22C55E)
+                                },
                                 shape = RoundedCornerShape(50),
                                 modifier = Modifier.align(Alignment.TopEnd).padding(12.dp)
                             ) {
                                 Text(
-                                    "$testCount Tests",
+                                    when {
+                                        priceInr > 0 && unlocked -> "$testCount Tests • ✓"
+                                        priceInr > 0 && payOrder?.status == "PENDING" -> "PENDING"
+                                        priceInr > 0 -> "₹$priceInr"
+                                        else -> "$testCount Tests • FREE"
+                                    },
                                     color = Color.White,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
@@ -332,10 +364,18 @@ fun TestSeriesScreen(
                             }
                             Spacer(Modifier.width(10.dp))
                             Button(
-                                onClick = { selectedSeries = series },
+                                onClick = { openOrPay() },
                                 shape = RoundedCornerShape(14.dp)
                             ) {
-                                Text("Open →", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text(
+                                    when {
+                                        unlocked -> "Open →"
+                                        payOrder?.status == "PENDING" -> "Pending"
+                                        else -> "Unlock ₹$priceInr"
+                                    },
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
                             }
                         }
                     }

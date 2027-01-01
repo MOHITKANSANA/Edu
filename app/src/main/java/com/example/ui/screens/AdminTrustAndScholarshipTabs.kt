@@ -47,7 +47,7 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-private val adminFmtDate = SimpleDateFormat("dd MMM yy, hh:mm a", Locale.US)
+private val adminFmtDate = SimpleDateFormat("dd MMM yy, hh:mm a (HH:mm)", Locale.US)
 
 private fun fmtWindow(ms: Long): String = if (ms <= 0L) "Not Set (Open)" else adminFmtDate.format(Date(ms))
 
@@ -68,7 +68,7 @@ private fun pickDateTime(context: Context, initialMs: Long, onPicked: (Long) -> 
                 },
                 cal.get(Calendar.HOUR_OF_DAY),
                 cal.get(Calendar.MINUTE),
-                false
+                true // 24-hour clock avoids accidental AM/PM inversions
             ).show()
         },
         cal.get(Calendar.YEAR),
@@ -210,12 +210,28 @@ fun AdminScholarshipDeskTab(
                         OutlinedTextField(value = keyPdf, onValueChange = { keyPdf = it }, label = { Text("Answer Key PDF URL (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
 
                         HorizontalDivider(color = ObsidianBorder, modifier = Modifier.padding(vertical = 4.dp))
-                        Text("Schedule Time Windows (Auto Lock/Unlock)", color = ElectricCyan, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Text("Schedule Time Windows (24-hr Picker • Auto Lock/Unlock)", color = ElectricCyan, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                         TimeWindowRow("Reg Start", regStart, { pickDateTime(context, regStart) { regStart = it } }, { regStart = 0L })
                         TimeWindowRow("Reg End", regEnd, { pickDateTime(context, regEnd) { regEnd = it } }, { regEnd = 0L })
+                        if (regStart > 0L && regEnd > 0L && regEnd <= regStart) {
+                            Text(
+                                "⚠️ Invalid Registration window! Reg End must be AFTER Reg Start.",
+                                color = RoseAlert,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                         TimeWindowRow("Admit Card Release", admitRelease, { pickDateTime(context, admitRelease) { admitRelease = it } }, { admitRelease = 0L })
                         TimeWindowRow("Exam Start", examStart, { pickDateTime(context, examStart) { examStart = it } }, { examStart = 0L })
                         TimeWindowRow("Exam Hard-Stop End", examEnd, { pickDateTime(context, examEnd) { examEnd = it } }, { examEnd = 0L })
+                        if (examStart > 0L && examEnd > 0L && examEnd <= examStart) {
+                            Text(
+                                "⚠️ Invalid Exam window! Exam End must be AFTER Exam Start.",
+                                color = RoseAlert,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                         TimeWindowRow("Result Release", resultRelease, { pickDateTime(context, resultRelease) { resultRelease = it } }, { resultRelease = 0L })
 
                         HorizontalDivider(color = ObsidianBorder, modifier = Modifier.padding(vertical = 4.dp))
@@ -259,8 +275,14 @@ fun AdminScholarshipDeskTab(
 
                         CheckLine("Send Notification to ALL students on save", notifyAllOnSave) { notifyAllOnSave = it }
 
+                        val hasScheduleError = (regStart > 0L && regEnd > 0L && regEnd <= regStart) ||
+                            (examStart > 0L && examEnd > 0L && examEnd <= examStart)
                         Button(
                             onClick = {
+                                if (hasScheduleError) {
+                                    android.widget.Toast.makeText(context, "Fix invalid Start/End times first (End must be after Start).", android.widget.Toast.LENGTH_SHORT).show()
+                                    return@Button
+                                }
                                 if (title.isNotBlank()) {
                                     val existing = exams.firstOrNull { it.id == editingExamId }
                                     val updated = (existing ?: ScholarshipExam()).copy(
@@ -287,6 +309,7 @@ fun AdminScholarshipDeskTab(
                                     clearForm()
                                 }
                             },
+                            enabled = !hasScheduleError,
                             colors = ButtonDefaults.buttonColors(containerColor = EmeraldNeon, contentColor = Color(0xFF0B0E17)),
                             modifier = Modifier.fillMaxWidth().height(48.dp).testTag("admin_sch_save_btn")
                         ) { Text(if (editingExamId.isNotBlank()) "Update Scholarship Exam" else "Save & Publish Exam", fontWeight = FontWeight.Bold) }
@@ -307,14 +330,30 @@ fun AdminScholarshipDeskTab(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(ex.title, color = ObsidianTextPrimary, fontWeight = FontWeight.Bold)
                                 Text("${ex.examDateLabel} • ${ex.questions().size} Qs • ${if (ex.feeMode == "PAID") "₹${ex.feeAmount}" else "FREE"}", color = ElectricCyan, fontSize = 11.sp)
-                                Text("Exam: ${if (ex.examOpen) "OPEN" else "SCHEDULED"} • Result: ${if (ex.resultPublished) "PUBLISHED" else "HIDDEN"}", color = if (ex.resultPublished) EmeraldNeon else WarmGold, fontSize = 10.sp)
+                                if (ex.hasInvalidRegWindow() || ex.hasInvalidExamWindow()) {
+                                    Text("⚠️ Schedule Error: Start time > End time! Tap Edit.", color = RoseAlert, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                                }
                             }
-                            Switch(checked = ex.examOpen, onCheckedChange = { controller.saveScholarshipExam(ex.copy(examOpen = it)) })
                             IconButton(onClick = { loadExamIntoForm(ex) }) {
                                 Icon(Icons.Default.Edit, contentDescription = "Edit exam", tint = SaffronGold)
                             }
                             IconButton(onClick = { controller.deleteScholarshipExam(ex.id) }) {
                                 Icon(Icons.Default.Delete, contentDescription = "Delete exam", tint = RoseAlert)
+                            }
+                        }
+                        // Instant Force-Open Switches (bypass schedule anytime)
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            ForceOpenChip("Reg", ex.regOpen, Modifier.weight(1f)) {
+                                controller.saveScholarshipExam(ex.copy(regOpen = !ex.regOpen))
+                            }
+                            ForceOpenChip("Admit", ex.admitCardOpen, Modifier.weight(1f)) {
+                                controller.saveScholarshipExam(ex.copy(admitCardOpen = !ex.admitCardOpen))
+                            }
+                            ForceOpenChip("Live Test", ex.examOpen, Modifier.weight(1f)) {
+                                controller.saveScholarshipExam(ex.copy(examOpen = !ex.examOpen))
+                            }
+                            ForceOpenChip("Result", ex.resultPublished, Modifier.weight(1f)) {
+                                controller.saveScholarshipExam(ex.copy(resultPublished = !ex.resultPublished))
                             }
                         }
                         OutlinedButton(onClick = { targetExamIdForQ = ex.id }, modifier = Modifier.fillMaxWidth().height(48.dp)) {
@@ -663,6 +702,42 @@ private fun TimeWindowRow(label: String, millis: Long, onPick: () -> Unit, onCle
             IconButton(onClick = onClear) {
                 Icon(Icons.Default.Clear, contentDescription = "Clear time", tint = RoseAlert, modifier = Modifier.size(18.dp))
             }
+        }
+    }
+}
+
+@Composable
+private fun ForceOpenChip(
+    label: String,
+    active: Boolean,
+    modifier: Modifier = Modifier,
+    onToggle: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = if (active) EmeraldNeon.copy(alpha = 0.22f) else ObsidianSurface,
+        border = BorderStroke(1.dp, if (active) EmeraldNeon else ObsidianBorder),
+        modifier = modifier.heightIn(min = 48.dp).clickable(onClick = onToggle)
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Text(
+                text = label,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = if (active) EmeraldNeon else ObsidianTextSecondary,
+                maxLines = 1
+            )
+            Text(
+                text = if (active) "OPEN" else "AUTO",
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (active) Color.White else ObsidianTextSecondary.copy(alpha = 0.7f),
+                maxLines = 1
+            )
         }
     }
 }

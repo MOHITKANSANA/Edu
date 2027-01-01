@@ -117,7 +117,9 @@ fun AdminPanelScreen(
     onSaveHomeConfig: (String, String, String, String, String, String, String) -> Unit = { _, _, _, _, _, _, _ -> },
     onOpenAppCustomizer: (() -> Unit)? = null,
     proController: com.example.viewmodel.ProServicesController? = null,
-    trustController: com.example.viewmodel.TrustAndScholarshipController? = null
+    trustController: com.example.viewmodel.TrustAndScholarshipController? = null,
+    paymentController: com.example.viewmodel.UniversalPaymentController? = null,
+    pdfs: List<PdfResourceEntity> = emptyList()
 ) {
     BackHandler { onBack() }
 
@@ -267,6 +269,7 @@ fun AdminPanelScreen(
                     "Chat ($totalChats)",
                     "DB Backup",
                     "Scholarship",
+                    "Payments",
                     "Channels",
                     "Web & Trust"
                 ).forEachIndexed { idx, label ->
@@ -326,7 +329,8 @@ fun AdminPanelScreen(
                 11 -> AdminChatModerationTab(cloudChatMessages, localChatMessages, onDeleteCloudChat, onDeleteLocalChat)
                 12 -> AdminBackupTab(backupJson, onGetExportJson, onImportJson, onResetData)
                 13 -> AdminScholarshipDeskTab(trustController, batches)
-                14 -> AdminOfficialChannelsTab(trustController)
+                14 -> AdminPaymentsDeskTab(paymentController, batches, testSeriesList, pdfs)
+                15 -> AdminOfficialChannelsTab(trustController)
                 else -> AdminWebTrustPortalTab(trustController)
             }
         }

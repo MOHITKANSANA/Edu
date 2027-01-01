@@ -63,7 +63,10 @@ fun BatchesScreen(
     onOpenAdminCms: () -> Unit = {},
     onSaveBatch: (BatchEntity) -> Unit = {},
     onDeleteBatch: (BatchEntity) -> Unit = {},
-    onSaveLecture: (LectureEntity, Boolean) -> Unit = { _, _ -> }
+    onSaveLecture: (LectureEntity, Boolean) -> Unit = { _, _ -> },
+    paymentConfig: com.example.data.cloud.PaymentConfig = com.example.data.cloud.PaymentConfig(),
+    paymentOrders: List<com.example.data.cloud.PaymentOrder> = emptyList(),
+    onRequestPayment: (com.example.data.cloud.PaymentRequest) -> Unit = {}
 ) {
     val ext = LocalSuperEduColors.current
     var searchQuery by remember { mutableStateOf("") }
@@ -263,14 +266,35 @@ fun BatchesScreen(
                         (it.batchCloudId == bCloudId || (batch.cloudId.isBlank() && it.batchCloudId == "local_batch_${batch.id}"))
                 }
                 val isBlocked = userEnrollment?.blocked == true
-                val isEnrolled = userEnrollment != null || batch.id in enrolledBatchIds
+                val payKey = com.example.data.cloud.PaymentConfig.keyForBatch(batch.cloudId, batch.id)
+                val priceInr = paymentConfig.priceFor(payKey)
+                val payOrder = paymentOrders.firstOrNull {
+                    it.itemKey == payKey && (currentUid.isBlank() || it.studentUid == currentUid)
+                }
+                val isPaidUnlocked = isAdmin || priceInr <= 0 || payOrder?.status == "APPROVED"
+                val isEnrolled = userEnrollment != null || batch.id in enrolledBatchIds || (priceInr > 0 && payOrder?.status == "APPROVED")
 
                 CourseCard(
                     batch = batch,
                     isEnrolled = isEnrolled,
                     isBlocked = isBlocked,
                     isAdmin = isAdmin,
-                    onEnroll = { onEnrollCourse(batch) },
+                    priceInr = priceInr,
+                    paymentStatus = payOrder?.status.orEmpty(),
+                    onEnroll = {
+                        if (isPaidUnlocked) {
+                            onEnrollCourse(batch)
+                        } else {
+                            onRequestPayment(
+                                com.example.data.cloud.PaymentRequest(
+                                    itemType = "BATCH",
+                                    itemKey = payKey,
+                                    itemTitle = batch.title,
+                                    amountInr = priceInr
+                                )
+                            )
+                        }
+                    },
                     onStudy = { onOpenCourseStudy(batch) },
                     onDelete = { onDeleteBatch(batch) }
                 )
@@ -319,6 +343,8 @@ private fun CourseCard(
     isEnrolled: Boolean,
     isBlocked: Boolean,
     isAdmin: Boolean,
+    priceInr: Int = 0,
+    paymentStatus: String = "",
     onEnroll: () -> Unit,
     onStudy: () -> Unit,
     onDelete: () -> Unit
@@ -386,6 +412,12 @@ private fun CourseCard(
                         }
                         isEnrolled -> Surface(shape = RoundedCornerShape(50), color = EmeraldNeon) {
                             Text("ENROLLED ✓", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF052E16), modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp))
+                        }
+                        priceInr > 0 && paymentStatus == "PENDING" -> Surface(shape = RoundedCornerShape(50), color = SaffronGold) {
+                            Text("PENDING REVIEW", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF1F1200), modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp))
+                        }
+                        priceInr > 0 -> Surface(shape = RoundedCornerShape(50), color = Color(0xFFDC2626)) {
+                            Text("₹$priceInr", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = Color.White, modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp))
                         }
                         else -> Surface(shape = RoundedCornerShape(50), color = Color.Black.copy(alpha = 0.5f)) {
                             Text("FREE", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = WarmGold, modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp))
@@ -465,15 +497,32 @@ private fun CourseCard(
                         }
                     }
                     else -> {
+                        val isPaidLocked = !isAdmin && priceInr > 0
                         Button(
                             onClick = onEnroll,
-                            colors = ButtonDefaults.buttonColors(containerColor = SaffronGold, contentColor = Color(0xFF1F1200)),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (isPaidLocked && paymentStatus == "PENDING") ElectricCyan else SaffronGold,
+                                contentColor = Color(0xFF1F1200)
+                            ),
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.fillMaxWidth().height(48.dp).testTag("enroll_course_btn_${batch.id}")
                         ) {
-                            Icon(Icons.Filled.School, null, Modifier.size(18.dp))
+                            Icon(
+                                if (isPaidLocked) Icons.Filled.Lock else Icons.Filled.School,
+                                null,
+                                Modifier.size(18.dp)
+                            )
                             Spacer(Modifier.width(6.dp))
-                            Text("Enroll Free", fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
+                            Text(
+                                when {
+                                    isPaidLocked && paymentStatus == "PENDING" -> "Payment Pending (View)"
+                                    isPaidLocked && paymentStatus == "REJECTED" -> "Re-upload Payment Proof (₹$priceInr)"
+                                    isPaidLocked -> "Buy Now • ₹$priceInr"
+                                    else -> "Enroll Free"
+                                },
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 14.sp
+                            )
                         }
                     }
                 }

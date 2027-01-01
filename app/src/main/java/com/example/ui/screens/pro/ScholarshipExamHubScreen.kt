@@ -84,7 +84,10 @@ fun ScholarshipExamHubScreen(
     onClaimFreeCourses: (attemptId: String, batchIds: List<String>, onDone: () -> Unit) -> Unit,
     onEnrollBatchById: (String) -> Unit,
     onToast: (String) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    fallbackUpiId: String = "",
+    fallbackPayeeName: String = "Super RAS Rajasthan",
+    fallbackUpiQrDataUrl: String = ""
 ) {
     BackHandler { onBack() }
     val context = LocalContext.current
@@ -95,7 +98,7 @@ fun ScholarshipExamHubScreen(
 
     LaunchedEffect(Unit) {
         while (true) {
-            delay(5_000L)
+            delay(1_000L)
             nowMs = System.currentTimeMillis()
         }
     }
@@ -226,7 +229,10 @@ fun ScholarshipExamHubScreen(
                 onSubmit = { name, father, dob, dist, cat, med, mob, photo, payShot ->
                     onSubmitRegistration(activeExam.id, name, father, dob, dist, cat, med, mob, photo, payShot)
                 },
-                onToast = onToast
+                onToast = onToast,
+                fallbackUpiId = fallbackUpiId,
+                fallbackPayeeName = fallbackPayeeName,
+                fallbackUpiQrDataUrl = fallbackUpiQrDataUrl
             )
             1 -> AdmitCardTab(
                 exam = activeExam,
@@ -274,7 +280,10 @@ private fun RegistrationTab(
     defaultMobile: String,
     busy: Boolean,
     onSubmit: (String, String, String, String, String, String, String, String, String) -> Unit,
-    onToast: (String) -> Unit
+    onToast: (String) -> Unit,
+    fallbackUpiId: String = "",
+    fallbackPayeeName: String = "Super RAS Rajasthan",
+    fallbackUpiQrDataUrl: String = ""
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -313,7 +322,7 @@ private fun RegistrationTab(
             ) {
                 Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        if (isOpen) "✅ रजिस्ट्रेशन खुला है (OPEN)" else "🔒 रजिस्ट्रेशन समय बंद है",
+                        exam.registrationStatusReason(nowMs),
                         color = if (isOpen) EmeraldNeon else RoseAlert,
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 13.sp
@@ -431,8 +440,10 @@ private fun RegistrationTab(
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
+                                val effectiveUpiId = exam.upiId.ifBlank { fallbackUpiId }
+                                val effectiveQrUrl = exam.upiQrDataUrl.ifBlank { fallbackUpiQrDataUrl }
                                 Text("आवेदन शुल्क: ₹${exam.feeAmount}", color = SaffronGold, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
-                                val qrBmp = remember(exam.upiQrDataUrl) { WebPortalExporter.decodeDataUrlBitmap(exam.upiQrDataUrl) }
+                                val qrBmp = remember(effectiveQrUrl) { WebPortalExporter.decodeDataUrlBitmap(effectiveQrUrl) }
                                 if (qrBmp != null) {
                                     Image(
                                         bitmap = qrBmp.asImageBitmap(),
@@ -441,16 +452,34 @@ private fun RegistrationTab(
                                         modifier = Modifier.size(160.dp).clip(RoundedCornerShape(12.dp)).background(Color.White).padding(6.dp)
                                     )
                                 }
-                                if (exam.upiId.isNotBlank()) {
+                                if (effectiveUpiId.isNotBlank()) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Text("UPI: ${exam.upiId}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                                        Text("UPI: $effectiveUpiId", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
                                         IconButton(onClick = {
                                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                            cm.setPrimaryClip(ClipData.newPlainText("UPI ID", exam.upiId))
+                                            cm.setPrimaryClip(ClipData.newPlainText("UPI ID", effectiveUpiId))
                                             onToast("UPI ID copied!")
                                         }) {
                                             Icon(Icons.Filled.ContentCopy, contentDescription = "Copy UPI", tint = ElectricCyan, modifier = Modifier.size(18.dp))
                                         }
+                                    }
+                                    Button(
+                                        onClick = {
+                                            com.example.ui.components.launchUpiPayIntent(
+                                                context = context,
+                                                upiId = effectiveUpiId,
+                                                payeeName = fallbackPayeeName,
+                                                amountInr = exam.feeAmount,
+                                                note = exam.title,
+                                                onError = onToast
+                                            )
+                                        },
+                                        colors = ButtonDefaults.buttonColors(containerColor = ElectricCyan, contentColor = Color(0xFF06131F)),
+                                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                                    ) {
+                                        Icon(Icons.Filled.AccountBalanceWallet, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("Pay ₹${exam.feeAmount} via UPI App", fontWeight = FontWeight.ExtraBold)
                                     }
                                 }
                                 OutlinedButton(
@@ -614,7 +643,7 @@ private fun LiveTestGateTab(
             Surface(shape = RoundedCornerShape(18.dp), color = ObsidianCard, border = BorderStroke(1.dp, if (open) EmeraldNeon else RoseAlert)) {
                 Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        if (open) "🟢 परीक्षा लाइव है! (बचा हुआ समय: ${allowedSec / 60} मिनट)" else "🔒 परीक्षा समय बंद है",
+                        exam.examStatusReason(nowMs),
                         color = if (open) EmeraldNeon else RoseAlert,
                         fontWeight = FontWeight.ExtraBold
                     )

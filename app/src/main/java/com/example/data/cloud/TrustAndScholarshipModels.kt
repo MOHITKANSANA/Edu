@@ -64,6 +64,8 @@ data class ScholarshipExam(
     val answerKeyPdfUrl: String = "",
     val questionsJson: String = "[]",
     val examOpen: Boolean = false,
+    val regOpen: Boolean = false,
+    val admitCardOpen: Boolean = false,
     val published: Boolean = true,
     // Schedule Time Windows (epoch millis; 0 means not locked yet)
     val regStartMillis: Long = 0L,
@@ -100,23 +102,59 @@ data class ScholarshipExam(
     fun rewardBatchIds(): List<String> =
         rewardBatchIdsCsv.split(",").map { it.trim() }.filter { it.isNotBlank() }
 
+    fun hasInvalidRegWindow(): Boolean =
+        regStartMillis > 0L && regEndMillis > 0L && regEndMillis <= regStartMillis
+
+    fun hasInvalidExamWindow(): Boolean =
+        examStartMillis > 0L && examEndMillis > 0L && examEndMillis <= examStartMillis
+
     fun isRegistrationOpen(now: Long = System.currentTimeMillis()): Boolean {
+        if (regOpen) return true
+        if (hasInvalidRegWindow()) return false
         val afterStart = regStartMillis <= 0L || now >= regStartMillis
         val beforeEnd = regEndMillis <= 0L || now <= regEndMillis
         return afterStart && beforeEnd
     }
 
+    fun registrationStatusReason(now: Long = System.currentTimeMillis()): String = when {
+        regOpen -> "✅ एडमिन द्वारा रजिस्ट्रेशन खुला (Force Open)"
+        hasInvalidRegWindow() -> "⚠️ समय सेटिंग गलत है: प्रारंभ समय अंतिम तिथि के बाद है! एडमिन इसे ठीक करें।"
+        regStartMillis > 0L && now < regStartMillis -> "⏳ शुरू होने में शेष: ${formatDurationShort(regStartMillis - now)}"
+        regEndMillis > 0L && now > regEndMillis -> "🔒 रजिस्ट्रेशन की अंतिम तिथि समाप्त हो चुकी है।"
+        regEndMillis > 0L -> "✅ खुला है • अंतिम तिथि में शेष: ${formatDurationShort(regEndMillis - now)}"
+        else -> "✅ रजिस्ट्रेशन खुला है (OPEN)"
+    }
+
     fun isAdmitCardReleased(now: Long = System.currentTimeMillis()): Boolean =
-        admitCardReleaseMillis <= 0L || now >= admitCardReleaseMillis
+        admitCardOpen || admitCardReleaseMillis <= 0L || now >= admitCardReleaseMillis
 
     fun isExamWindowOpen(now: Long = System.currentTimeMillis()): Boolean {
-        if (examStartMillis > 0L && now < examStartMillis) return false
-        if (examEndMillis > 0L && now >= examEndMillis) return false
-        return examOpen || (examStartMillis > 0L && examEndMillis > 0L)
+        if (examOpen) {
+            // Admin Force Open unlocks immediately unless a hard-stop end is explicitly exceeded after a valid window
+            if (hasInvalidExamWindow()) return true
+            return examEndMillis <= 0L || now < examEndMillis
+        }
+        if (hasInvalidExamWindow()) return false
+        if (examStartMillis > 0L && examEndMillis > 0L) {
+            return now in examStartMillis until examEndMillis
+        }
+        if (examStartMillis > 0L) return now >= examStartMillis
+        if (examEndMillis > 0L) return now < examEndMillis
+        return false
+    }
+
+    fun examStatusReason(now: Long = System.currentTimeMillis()): String = when {
+        examOpen && (examEndMillis <= 0L || now < examEndMillis || hasInvalidExamWindow()) ->
+            "🟢 एडमिन द्वारा परीक्षा लाइव है (OPEN)"
+        hasInvalidExamWindow() -> "⚠️ परीक्षा समय सेटिंग गलत है: प्रारंभ समय समाप्ति के बाद है!"
+        examStartMillis > 0L && now < examStartMillis -> "⏳ शुरू होने में शेष: ${formatDurationShort(examStartMillis - now)}"
+        examEndMillis > 0L && now >= examEndMillis -> "🔒 परीक्षा समय समाप्त हो चुका है।"
+        examStartMillis <= 0L && examEndMillis <= 0L && !examOpen -> "⏳ एडमिन द्वारा अभी परीक्षा चालू नहीं की गई है।"
+        else -> "🟢 परीक्षा लाइव है! (बचा हुआ समय: ${formatDurationShort((examEndMillis - now).coerceAtLeast(0L))})"
     }
 
     fun isResultReleased(now: Long = System.currentTimeMillis()): Boolean =
-        resultPublished && (resultReleaseMillis <= 0L || now >= resultReleaseMillis)
+        resultPublished || (resultReleaseMillis > 0L && now >= resultReleaseMillis)
 
     /**
      * Hard-stop timer: if exam ends at 11:00 and student joins at 10:55 with 20m duration,
@@ -124,9 +162,22 @@ data class ScholarshipExam(
      */
     fun allowedDurationSeconds(now: Long = System.currentTimeMillis()): Int {
         val baseSec = durationMinutes.coerceIn(1, 300) * 60
-        if (examEndMillis <= 0L) return baseSec
+        if (examEndMillis <= 0L || hasInvalidExamWindow()) return baseSec
         val leftSec = ((examEndMillis - now) / 1000L).toInt().coerceAtLeast(0)
         return minOf(baseSec, leftSec)
+    }
+
+    private fun formatDurationShort(ms: Long): String {
+        val totalSec = (ms / 1000L).coerceAtLeast(0L)
+        val days = totalSec / 86400L
+        val hrs = (totalSec % 86400L) / 3600L
+        val mins = (totalSec % 3600L) / 60L
+        val secs = totalSec % 60L
+        return buildString {
+            if (days > 0) append("${days}d ")
+            if (hrs > 0 || days > 0) append("${hrs}h ")
+            append("${mins}m ${secs}s")
+        }
     }
 
     companion object {
