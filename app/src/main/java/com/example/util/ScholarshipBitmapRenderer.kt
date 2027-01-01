@@ -330,4 +330,206 @@ object ScholarshipBitmapRenderer {
 
         sharePng(context, bmp, "parent_report_${rollId.replace("-", "_")}.png", "Share Parent Progress Report")
     }
+
+    /**
+     * Viral WhatsApp / Telegram Invite Poster PNG featuring student name, referral code,
+     * app highlights, and direct smartstudyraj.netlify.app/?ref=CODE download call-to-action.
+     */
+    fun shareInvitePosterPng(
+        context: Context,
+        studentName: String,
+        referralCode: String,
+        websiteUrl: String = "https://smartstudyraj.netlify.app"
+    ) {
+        val w = 1080
+        val h = 1350
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+
+        val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                0f, 0f, w.toFloat(), h.toFloat(),
+                intArrayOf(
+                    Color.parseColor("#0B1120"),
+                    Color.parseColor("#1E1B4B"),
+                    Color.parseColor("#7C2D12")
+                ),
+                null,
+                Shader.TileMode.CLAMP
+            )
+        }
+        c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), bg)
+
+        val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 8f
+            color = Color.parseColor("#F59E0B")
+        }
+        c.drawRoundRect(RectF(42f, 42f, w - 42f, h - 42f), 40f, 40f, border)
+
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
+        p.color = Color.parseColor("#FDE68A")
+        p.textSize = 30f
+        p.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        c.drawText("FREE RAJASTHAN EXAM APP", w / 2f, 145f, p)
+
+        p.color = Color.WHITE
+        p.textSize = 58f
+        c.drawText("SUPER RAS RAJASTHAN", w / 2f, 225f, p)
+
+        p.color = Color.parseColor("#38BDF8")
+        p.textSize = 30f
+        p.typeface = Typeface.DEFAULT
+        c.drawText("RAS • SI • Patwar • REET • Sainik & RMS", w / 2f, 285f, p)
+
+        // Highlights panel
+        val panel = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#24FFFFFF") }
+        c.drawRoundRect(RectF(90f, 345f, w - 90f, 685f), 28f, 28f, panel)
+        p.textAlign = Paint.Align.LEFT
+        p.textSize = 32f
+        p.color = Color.WHITE
+        p.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        val features = listOf(
+            "✓  Free Scholarship Test & Admit Card",
+            "✓  Live Courses, Test Series & Negative Marking",
+            "✓  PDF Notes, PYQ Bank & Current Affairs",
+            "✓  Daily Streak, XP & All-Rajasthan Rank"
+        )
+        features.forEachIndexed { i, line ->
+            c.drawText(line, 136f, 428f + i * 74f, p)
+        }
+
+        // Referral Code Box
+        val codeBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#F59E0B") }
+        c.drawRoundRect(RectF(140f, 755f, w - 140f, 965f), 32f, 32f, codeBg)
+        p.textAlign = Paint.Align.CENTER
+        p.color = Color.parseColor("#1F1200")
+        p.textSize = 26f
+        p.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        c.drawText("USE INVITE CODE FOR +100 BONUS XP", w / 2f, 820f, p)
+        p.textSize = 72f
+        c.drawText(referralCode, w / 2f, 912f, p)
+
+        // Inviter + Link CTA
+        p.color = Color.parseColor("#CBD5E1")
+        p.textSize = 28f
+        p.typeface = Typeface.DEFAULT
+        c.drawText("Invited by ${studentName.ifBlank { "a friend" }}", w / 2f, 1045f, p)
+
+        val ctaBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#10B981") }
+        c.drawRoundRect(RectF(110f, 1095f, w - 110f, 1225f), 26f, 26f, ctaBg)
+        p.color = Color.parseColor("#052E16")
+        p.textSize = 32f
+        p.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        c.drawText("DOWNLOAD FREE APK NOW", w / 2f, 1152f, p)
+        p.textSize = 26f
+        val cleanSite = websiteUrl.trim().trimEnd('/').ifBlank { "https://smartstudyraj.netlify.app" }
+        c.drawText(cleanSite.removePrefix("https://").removePrefix("http://"), w / 2f, 1196f, p)
+
+        val inviteLink = "$cleanSite/?ref=$referralCode"
+        val caption = "🔥 Free Rajasthan Exam App — SUPER RAS RAJASTHAN!\n" +
+            "✅ Scholarship Test, Live Courses, Test Series & Free PDFs\n" +
+            "🎁 Download karke mera Invite Code '$referralCode' daalein aur payein +100 Bonus XP!\n\n" +
+            "👇 Free APK Download:\n$inviteLink"
+        sharePngWithCaption(context, bmp, "invite_$referralCode.png", "Invite Friends to Super RAS Rajasthan", caption)
+    }
+
+    /**
+     * Shareable Test Series Scorecard PNG with friend challenge caption & website download link.
+     */
+    fun shareQuizScoreCardPng(
+        context: Context,
+        testTitle: String,
+        scoreText: String,
+        rightCount: Int,
+        wrongCount: Int,
+        skipCount: Int,
+        referralCode: String = ""
+    ) {
+        val w = 960
+        val h = 1100
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.parseColor("#0A1020"))
+
+        val card = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                0f, 0f, w.toFloat(), h.toFloat(),
+                intArrayOf(Color.parseColor("#1E1B4B"), Color.parseColor("#0F172A"), Color.parseColor("#312E81")),
+                null, Shader.TileMode.CLAMP
+            )
+        }
+        c.drawRoundRect(RectF(36f, 36f, w - 36f, h - 36f), 32f, 32f, card)
+        val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 6f
+            color = Color.parseColor("#22D3EE")
+        }
+        c.drawRoundRect(RectF(36f, 36f, w - 36f, h - 36f), 32f, 32f, border)
+
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
+        p.color = Color.parseColor("#F59E0B")
+        p.textSize = 32f
+        p.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        c.drawText("SUPER RAS RAJASTHAN • QUIZ CHALLENGE", w / 2f, 135f, p)
+
+        p.color = Color.WHITE
+        p.textSize = 36f
+        c.drawText(testTitle.take(36), w / 2f, 220f, p)
+
+        p.color = Color.parseColor("#4ADE80")
+        p.textSize = 90f
+        c.drawText(scoreText, w / 2f, 400f, p)
+
+        p.color = Color.parseColor("#CBD5E1")
+        p.textSize = 26f
+        p.typeface = Typeface.DEFAULT
+        c.drawText("Kya aap mujhse zyada score kar sakte ho?", w / 2f, 470f, p)
+
+        val box = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#1FFFFFFF") }
+        c.drawRoundRect(RectF(90f, 540f, w - 90f, 760f), 24f, 24f, box)
+        p.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        p.textSize = 36f
+        p.color = Color.parseColor("#4ADE80")
+        c.drawText("Right: $rightCount", 250f, 665f, p)
+        p.color = Color.parseColor("#FB7185")
+        c.drawText("Wrong: $wrongCount", w / 2f, 665f, p)
+        p.color = Color.parseColor("#CBD5E1")
+        c.drawText("Skip: $skipCount", w - 250f, 665f, p)
+
+        p.color = Color.parseColor("#FDE68A")
+        p.textSize = 28f
+        c.drawText("Download Free App: smartstudyraj.netlify.app", w / 2f, 940f, p)
+        if (referralCode.isNotBlank()) {
+            p.color = Color.parseColor("#38BDF8")
+            p.textSize = 24f
+            c.drawText("Use Invite Code: $referralCode (+100 Bonus XP)", w / 2f, 990f, p)
+        }
+
+        val link = if (referralCode.isNotBlank()) "https://smartstudyraj.netlify.app/?ref=$referralCode" else "https://smartstudyraj.netlify.app"
+        val caption = "🎯 Maine '$testTitle' mein $scoreText score kiya!\nKya aap mujhse zyada marks la sakte ho?\n\n👇 Free Mock Test App Download:\n$link"
+        sharePngWithCaption(context, bmp, "quiz_score_${System.currentTimeMillis() % 10000}.png", "Share Score Challenge", caption)
+    }
+
+    private fun sharePngWithCaption(
+        context: Context,
+        bmp: Bitmap,
+        fileName: String,
+        title: String,
+        caption: String
+    ) {
+        runCatching {
+            val dir = File(context.cacheDir, "shared_pro").apply { mkdirs() }
+            val file = File(dir, fileName)
+            FileOutputStream(file).use { bmp.compress(Bitmap.CompressFormat.PNG, 95, it) }
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "image/png"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_TEXT, caption)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(Intent.createChooser(intent, title))
+        }
+    }
 }

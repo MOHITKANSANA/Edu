@@ -327,5 +327,16 @@ data class CommunityConfig(
     val websiteUrl: String = "https://smartstudyraj.netlify.app",
     val helplinePhone: String = "",
     val supportEmail: String = "mohitkansana82@gmail.com",
+    val apkDownloadUrl: String = "",
+    val apkVersionLabel: String = "Latest Free APK",
+    val promoTagline: String = "Rajasthan RAS, SI, Patwar, REET & Sainik Exam Preparation",
     val updatedAt: Timestamp? = null
+)
+
+data class ReferralClaimInfo(
+    val claimerUid: String = "",
+    val claimerCode: String = "",
+    val referrerCode: String = "",
+    val bonusXp: Int = 100,
+    val createdAt: Timestamp? = null
 )

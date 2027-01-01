@@ -1,5 +1,9 @@
 package com.example.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -12,6 +16,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CardGiftcard
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.MonetizationOn
@@ -24,6 +30,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -48,6 +56,7 @@ fun ProfileStatsScreen(
     personalAlerts: List<PersonalNotification>,
     onEditProfile: () -> Unit,
     onOpenScholarship: () -> Unit,
+    onOpenReferAndEarn: () -> Unit = {},
     onBack: () -> Unit
 ) {
     BackHandler { onBack() }
@@ -142,6 +151,34 @@ fun ProfileStatsScreen(
                 }
             }
 
+            item {
+                Surface(
+                    onClick = onOpenReferAndEarn,
+                    shape = RoundedCornerShape(18.dp),
+                    color = Color.Transparent,
+                    border = BorderStroke(1.2.dp, Color.White.copy(alpha = 0.25f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .testTag("profile_refer_earn_btn")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Brush.horizontalGradient(listOf(Color(0xFFDB2777), Color(0xFF7C3AED), Color(0xFFEA580C))))
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(Icons.Filled.CardGiftcard, contentDescription = "Refer and Earn", tint = Color.White, modifier = Modifier.size(26.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Refer & Earn (+100 Bonus XP)", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 14.5.sp)
+                            Text("WhatsApp invite poster share karein aur dost jodein", color = Color.White.copy(alpha = 0.9f), fontSize = 11.5.sp)
+                        }
+                    }
+                }
+            }
+
             // Saved Scholarship Numbers
             item {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -157,12 +194,33 @@ fun ProfileStatsScreen(
                 }
             } else {
                 items(myRegistrations, key = { it.id }) { reg ->
+                    val ctx = LocalContext.current
+                    fun copyVal(lbl: String, value: String) {
+                        val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        cm.setPrimaryClip(ClipData.newPlainText(lbl, value))
+                        Toast.makeText(ctx, "$lbl copied: $value", Toast.LENGTH_SHORT).show()
+                    }
                     Surface(shape = RoundedCornerShape(16.dp), color = ObsidianCard, border = BorderStroke(1.dp, if (reg.status == "APPROVED") EmeraldNeon else ObsidianBorder)) {
-                        Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text("स्थिति: ${reg.status} • ${reg.fullName}", color = if (reg.status == "APPROVED") EmeraldNeon else SaffronGold, fontWeight = FontWeight.Bold)
                             if (reg.status == "APPROVED") {
-                                Text("Application No.: ${reg.applicationNumber}", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
-                                Text("Roll No.: ${reg.rollNumber}  •  Seat No.: ${reg.seatNumber}", color = ElectricCyan, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                                listOf(
+                                    Triple("Application No.", reg.applicationNumber, Color.White),
+                                    Triple("Roll No.", reg.rollNumber, WarmGold),
+                                    Triple("Seat No.", reg.seatNumber, ElectricCyan)
+                                ).forEach { (lbl, valStr, tint) ->
+                                    if (valStr.isNotBlank()) {
+                                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                                            Text("$lbl: $valStr", color = tint, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                                            IconButton(
+                                                onClick = { copyVal(lbl, valStr) },
+                                                modifier = Modifier.testTag("profile_copy_${lbl.lowercase().replace(" ", "_")}_${reg.id}")
+                                            ) {
+                                                Icon(Icons.Filled.ContentCopy, contentDescription = "Copy $lbl", tint = tint, modifier = Modifier.size(18.dp))
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

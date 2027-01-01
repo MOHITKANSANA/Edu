@@ -1220,7 +1220,7 @@ service cloud.firestore {
       allow create, update: if isValidId(configId) &&
                                isAdmin() &&
                                incoming().keys().hasAll(['whatsappUrl', 'telegramUrl', 'youtubeUrl', 'instagramUrl', 'websiteUrl', 'helplinePhone', 'supportEmail', 'updatedAt']) &&
-                               incoming().keys().hasOnly(['whatsappUrl', 'telegramUrl', 'youtubeUrl', 'instagramUrl', 'websiteUrl', 'helplinePhone', 'supportEmail', 'updatedAt']) &&
+                               incoming().keys().hasOnly(['whatsappUrl', 'telegramUrl', 'youtubeUrl', 'instagramUrl', 'websiteUrl', 'helplinePhone', 'supportEmail', 'apkDownloadUrl', 'apkVersionLabel', 'promoTagline', 'updatedAt']) &&
                                incoming().whatsappUrl is string && incoming().whatsappUrl.size() <= 500 &&
                                incoming().telegramUrl is string && incoming().telegramUrl.size() <= 500 &&
                                incoming().youtubeUrl is string && incoming().youtubeUrl.size() <= 500 &&
@@ -1228,6 +1228,9 @@ service cloud.firestore {
                                incoming().websiteUrl is string && incoming().websiteUrl.size() <= 500 &&
                                incoming().helplinePhone is string && incoming().helplinePhone.size() <= 40 &&
                                incoming().supportEmail is string && incoming().supportEmail.size() <= 120 &&
+                               (!('apkDownloadUrl' in incoming()) || (incoming().apkDownloadUrl is string && incoming().apkDownloadUrl.size() <= 500)) &&
+                               (!('apkVersionLabel' in incoming()) || (incoming().apkVersionLabel is string && incoming().apkVersionLabel.size() <= 60)) &&
+                               (!('promoTagline' in incoming()) || (incoming().promoTagline is string && incoming().promoTagline.size() <= 240)) &&
                                isValidTimestamp(incoming().updatedAt);
 
       allow delete: if isValidId(configId) && isAdmin();

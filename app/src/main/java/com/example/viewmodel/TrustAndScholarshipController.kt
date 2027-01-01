@@ -5,6 +5,7 @@ import com.example.data.cloud.CommunityConfig
 import com.example.data.cloud.OfficialChannel
 import com.example.data.cloud.PersonalNotification
 import com.example.data.cloud.PyqPaper
+import com.example.data.cloud.ReferralClaimInfo
 import com.example.data.cloud.ScholarshipAttempt
 import com.example.data.cloud.ScholarshipExam
 import com.example.data.cloud.ScholarshipRegistration
@@ -75,6 +76,17 @@ class TrustAndScholarshipController(
     private val _personalNotifications = MutableStateFlow<List<PersonalNotification>>(emptyList())
     val personalNotifications: StateFlow<List<PersonalNotification>> = _personalNotifications.asStateFlow()
 
+    private val _myReferralClaim = MutableStateFlow<ReferralClaimInfo?>(null)
+    val myReferralClaim: StateFlow<ReferralClaimInfo?> = _myReferralClaim.asStateFlow()
+
+    private val _allReferralClaims = MutableStateFlow<List<ReferralClaimInfo>>(emptyList())
+    val allReferralClaims: StateFlow<List<ReferralClaimInfo>> = _allReferralClaims.asStateFlow()
+
+    val myReferralCode: String = run {
+        val seed = kotlin.math.abs(currentUid.ifBlank { "SUPER" }.hashCode())
+        "RAS${(seed % 900000 + 100000)}"
+    }
+
     private fun todayKey(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
 
     private fun isDailyDoneToday(): Boolean = prefs.getString("last_date", "") == todayKey()
@@ -89,6 +101,8 @@ class TrustAndScholarshipController(
         scope.launch { repo.observeToppersCopies(isAdmin).collect { _toppersCopies.value = it } }
         scope.launch { repo.observeTestimonials(isAdmin).collect { _testimonials.value = it } }
         scope.launch { repo.observeCommunityConfig().collect { _community.value = it } }
+        scope.launch { repo.observeMyReferralClaim().collect { _myReferralClaim.value = it } }
+        scope.launch { repo.observeAllReferralClaims(isAdmin).collect { _allReferralClaims.value = it } }
     }
 
     fun dispose() {
@@ -294,8 +308,22 @@ class TrustAndScholarshipController(
     fun saveCommunityConfig(cfg: CommunityConfig) {
         scope.launch {
             repo.saveCommunityConfig(cfg)
-                .onSuccess { onToast("Official channel links updated") }
+                .onSuccess { onToast("Growth & APK Download settings saved!") }
                 .onFailure { onToast(it.localizedMessage ?: "Save failed") }
+        }
+    }
+
+    fun claimReferralCode(friendCode: String, onSuccess: () -> Unit = {}) {
+        scope.launch {
+            _busy.value = true
+            repo.claimReferralCode(myCode = myReferralCode, friendCode = friendCode, bonusXp = 100)
+                .onSuccess {
+                    onRewardXp(100, 0)
+                    onToast("🎉 Referral claimed! +100 Bonus XP credited!")
+                    onSuccess()
+                }
+                .onFailure { onToast(it.localizedMessage ?: "Referral claim failed") }
+            _busy.value = false
         }
     }
 

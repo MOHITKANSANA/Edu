@@ -101,11 +101,28 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.tasks.await
 
 class MainActivity : ComponentActivity() {
+    private var incomingRefCodeState by mutableStateOf("")
+
+    private fun extractRefCode(intent: android.content.Intent?): String {
+        val raw = intent?.data?.getQueryParameter("ref").orEmpty()
+        return raw.replace(Regex("[^a-zA-Z0-9_-]"), "").uppercase().take(24)
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val ref = extractRefCode(intent)
+        if (ref.isNotBlank()) {
+            incomingRefCodeState = ref
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         // STEP 1: Configure App Check with launch intent before any UI, ViewModels, or Firebase calls
         runCatching { configureAppCheck(this, intent) }
+        incomingRefCodeState = extractRefCode(intent)
 
         enableEdgeToEdge()
 
@@ -137,7 +154,7 @@ class MainActivity : ComponentActivity() {
 
             SuperEduTheme(themeMode = themeMode) {
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    AppNavigationRoot(themePrefs = themePrefs)
+                    AppNavigationRoot(themePrefs = themePrefs, incomingRefCode = incomingRefCodeState)
                 }
             }
         }
@@ -145,7 +162,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun AppNavigationRoot(themePrefs: ThemePreferences) {
+private fun AppNavigationRoot(themePrefs: ThemePreferences, incomingRefCode: String = "") {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val firebaseReady = remember(context) {
@@ -212,6 +229,7 @@ private fun AppNavigationRoot(themePrefs: ThemePreferences) {
                 AuthenticatedSuperEduHost(
                     user = user,
                     themePrefs = themePrefs,
+                    incomingRefCode = incomingRefCode,
                 )
             }
         }
@@ -222,6 +240,7 @@ private fun AppNavigationRoot(themePrefs: ThemePreferences) {
 private fun AuthenticatedSuperEduHost(
     user: FirebaseUser,
     themePrefs: ThemePreferences,
+    incomingRefCode: String = "",
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -306,6 +325,7 @@ private fun AuthenticatedSuperEduHost(
     SuperEduApp(
         vm = vm,
         currentUid = effectiveUid,
+        incomingRefCode = incomingRefCode,
         onSignOut = {
             scope.launch {
                 themePrefs.clearCachedAuthProfile()
@@ -319,6 +339,7 @@ private fun AuthenticatedSuperEduHost(
 private fun SuperEduApp(
     vm: MainViewModel,
     currentUid: String,
+    incomingRefCode: String = "",
     onSignOut: () -> Unit,
 ) {
     val currentScreen by vm.currentScreen.collectAsStateWithLifecycle()
@@ -411,6 +432,7 @@ private fun SuperEduApp(
     var showAppCustomizer by remember { mutableStateOf(false) }
     var showScholarshipScreen by rememberSaveable { mutableStateOf(false) }
     var showProfileStatsScreen by rememberSaveable { mutableStateOf(false) }
+    var showReferScreen by rememberSaveable { mutableStateOf(false) }
     var showPrivacyScreen by rememberSaveable { mutableStateOf(false) }
     val proContext = LocalContext.current
     val trustController = remember(currentUid, vm.isRuntimeAdmin) {
@@ -461,7 +483,14 @@ private fun SuperEduApp(
     val officialChannels by trustController.officialChannels.collectAsStateWithLifecycle()
     val personalNotifications by trustController.personalNotifications.collectAsStateWithLifecycle()
     val communityCfg by trustController.community.collectAsStateWithLifecycle()
+    val myReferralClaim by trustController.myReferralClaim.collectAsStateWithLifecycle()
     val battleSessionState by vm.battleSessionState.collectAsStateWithLifecycle()
+
+    LaunchedEffect(incomingRefCode) {
+        if (incomingRefCode.isNotBlank() && myReferralClaim == null) {
+            vm.showToast("Invite code $incomingRefCode ready! Refer & Earn mein +100 XP claim karein.")
+        }
+    }
 
     LaunchedEffect(statusToast) {
         if (statusToast != null) {
@@ -478,10 +507,10 @@ private fun SuperEduApp(
     }
 
     // Centralized BackHandler so Back never abruptly exits app from sub-screens or non-Home tabs
-    BackHandler(enabled = drawerState.isOpen && !showAdminPanel && !showScholarshipScreen && !showProfileStatsScreen && !showPrivacyScreen && !showProfileEditScreen && !showGalleryVideoTrial && activeFullScreenPdf == null && activeLecture == null && activeCourseStudy == null && activeSeriesTestRunner == null && !showCurrentAffairsScreen) {
+    BackHandler(enabled = drawerState.isOpen && !showAdminPanel && !showScholarshipScreen && !showProfileStatsScreen && !showReferScreen && !showPrivacyScreen && !showProfileEditScreen && !showGalleryVideoTrial && activeFullScreenPdf == null && activeLecture == null && activeCourseStudy == null && activeSeriesTestRunner == null && !showCurrentAffairsScreen) {
         drawerScope.launch { drawerState.close() }
     }
-    BackHandler(enabled = !drawerState.isOpen && currentScreen == AppScreen.MAIN && selectedTab != MainTab.HOME && !showAdminPanel && !showScholarshipScreen && !showProfileStatsScreen && !showPrivacyScreen && !showProfileEditScreen && !showGalleryVideoTrial && activeFullScreenPdf == null && activeLecture == null && activeCourseStudy == null && activeSeriesTestRunner == null && !showCurrentAffairsScreen && !showPinkOmrPage && !showMainsEvalScreen) {
+    BackHandler(enabled = !drawerState.isOpen && currentScreen == AppScreen.MAIN && selectedTab != MainTab.HOME && !showAdminPanel && !showScholarshipScreen && !showProfileStatsScreen && !showReferScreen && !showPrivacyScreen && !showProfileEditScreen && !showGalleryVideoTrial && activeFullScreenPdf == null && activeLecture == null && activeCourseStudy == null && activeSeriesTestRunner == null && !showCurrentAffairsScreen && !showPinkOmrPage && !showMainsEvalScreen) {
         vm.selectTab(MainTab.HOME)
     }
 
@@ -596,7 +625,26 @@ private fun SuperEduApp(
                         showProfileStatsScreen = false
                         showScholarshipScreen = true
                     },
+                    onOpenReferAndEarn = {
+                        showProfileStatsScreen = false
+                        showReferScreen = true
+                    },
                     onBack = { showProfileStatsScreen = false }
+                )
+            }
+            showReferScreen -> {
+                ReferAndEarnScreen(
+                    studentName = studentName,
+                    myReferralCode = trustController.myReferralCode,
+                    websiteUrl = communityCfg.websiteUrl,
+                    myClaim = myReferralClaim,
+                    prefilledFriendCode = incomingRefCode,
+                    busy = trustBusy,
+                    onClaimCode = { code ->
+                        trustController.claimReferralCode(code) { vm.triggerConfetti() }
+                    },
+                    onToast = vm::showToast,
+                    onBack = { showReferScreen = false }
                 )
             }
             showPrivacyScreen -> {
@@ -894,6 +942,17 @@ private fun SuperEduApp(
                                                 showScholarshipScreen = true
                                             }
                                             ColorfulDrawerItem(
+                                                title = "Refer & Earn (+100 XP)",
+                                                subtitle = "Invite poster share karein",
+                                                icon = Icons.Filled.CardGiftcard,
+                                                colorA = Color(0xFFDB2777),
+                                                colorB = Color(0xFF7C3AED),
+                                                tag = "drawer_refer_earn_btn"
+                                            ) {
+                                                drawerScope.launch { drawerState.close() }
+                                                showReferScreen = true
+                                            }
+                                            ColorfulDrawerItem(
                                                 title = "सूचनाएं (${notifications.size + personalNotifications.size})",
                                                 subtitle = "ब्रॉडकास्ट व पर्सनल अलर्ट",
                                                 icon = Icons.Filled.NotificationsActive,
@@ -1073,7 +1132,11 @@ private fun SuperEduApp(
                                                 onSaveLecture = { l, addPdf -> vm.adminSaveLecture(l, alsoAddFreePdfToLibrary = addPdf) },
                                                 paymentConfig = paymentConfig,
                                                 paymentOrders = paymentOrders,
-                                                onRequestPayment = { req -> activePaymentRequest = req }
+                                                onRequestPayment = { req -> activePaymentRequest = req },
+                                                onSaveBatchPrice = { b, price ->
+                                                    val key = com.example.data.cloud.PaymentConfig.keyForBatch(b.cloudId, b.id)
+                                                    paymentController.updateItemPrice(key, price)
+                                                }
                                             )
                                             MainTab.TOOLS -> {
                                                 if (!showSmartTools) {

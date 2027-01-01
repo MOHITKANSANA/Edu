@@ -184,7 +184,8 @@ class TrustAndScholarshipRepository(
         require(fullName.isNotBlank() && fatherName.isNotBlank()) { "Name and father's name are required." }
         require(dob.isNotBlank()) { "Date of Birth (DOB) is required." }
         require(cleanMobile.length in 8..20) { "Enter a valid mobile number." }
-        val id = sanitizeId("reg_${examId}_${uid.take(12)}")
+        val uniqueSuffix = "${System.currentTimeMillis() % 1_000_000_000L}${(10..99).random()}"
+        val id = sanitizeId("reg_${examId}_${uid.take(10)}_$uniqueSuffix")
         val now = Timestamp.now()
         val payload = hashMapOf<String, Any>(
             "id" to id,
@@ -224,15 +225,22 @@ class TrustAndScholarshipRepository(
             "APPROVED", "REJECTED", "PENDING" -> status.uppercase()
             else -> "PENDING"
         }
-        val seed = (System.currentTimeMillis() % 9000L + 1000L)
+        val millisTail = (System.currentTimeMillis() % 90000L + 10000L).toString()
+        val yearPrefix = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR).toString().takeLast(2)
         val finalApp = if (safeStatus == "APPROVED") {
-            customAppNo.trim().ifBlank { reg.applicationNumber.ifBlank { "APP-2026-$seed" } }.take(40)
+            customAppNo.filter(Char::isDigit).ifBlank {
+                reg.applicationNumber.filter(Char::isDigit).ifBlank { "$yearPrefix$millisTail${(100..999).random()}" }
+            }.take(40)
         } else reg.applicationNumber
         val finalRoll = if (safeStatus == "APPROVED") {
-            customRollNo.trim().ifBlank { reg.rollNumber.ifBlank { "SRS-$seed" } }.take(40)
+            customRollNo.filter(Char::isDigit).ifBlank {
+                reg.rollNumber.filter(Char::isDigit).ifBlank { "10$millisTail${(10..99).random()}" }
+            }.take(40)
         } else reg.rollNumber
         val finalSeat = if (safeStatus == "APPROVED") {
-            customSeatNo.trim().ifBlank { reg.seatNumber.ifBlank { "SEAT-${(seed % 900) + 100}" } }.take(40)
+            customSeatNo.filter(Char::isDigit).ifBlank {
+                reg.seatNumber.filter(Char::isDigit).ifBlank { "${(System.currentTimeMillis() % 9000L + 1000L)}" }
+            }.take(40)
         } else reg.seatNumber
 
         db.collection("scholarship_registrations").document(sanitizeId(reg.id)).update(
@@ -309,7 +317,12 @@ class TrustAndScholarshipRepository(
 
     suspend fun submitAttempt(attempt: ScholarshipAttempt): Result<Unit> = runCatching {
         val uid = currentUid() ?: error("Please sign in first.")
-        val id = sanitizeId("att_${attempt.examId}_${uid.take(12)}")
+        val rollDigits = attempt.rollNumber.filter(Char::isDigit).take(16)
+        val id = if (rollDigits.isNotBlank()) {
+            sanitizeId("att_${attempt.examId}_${uid.take(8)}_$rollDigits")
+        } else {
+            sanitizeId("att_${attempt.examId}_${uid.take(12)}")
+        }
         val payload = hashMapOf<String, Any>(
             "id" to id,
             "examId" to attempt.examId.take(80),
@@ -613,7 +626,7 @@ class TrustAndScholarshipRepository(
     }
 
     // -------------------------------------------------------------------------
-    // Official Community & Legal Config
+    // Official Community, Growth & APK Download Config
     // -------------------------------------------------------------------------
     fun observeCommunityConfig(): Flow<CommunityConfig> = callbackFlow {
         val listener = db.collection("cms_community_config").document("main")
@@ -627,6 +640,10 @@ class TrustAndScholarshipRepository(
                         websiteUrl = doc.getString("websiteUrl") ?: "https://smartstudyraj.netlify.app",
                         helplinePhone = doc.getString("helplinePhone").orEmpty(),
                         supportEmail = doc.getString("supportEmail") ?: "mohitkansana82@gmail.com",
+                        apkDownloadUrl = doc.getString("apkDownloadUrl").orEmpty(),
+                        apkVersionLabel = doc.getString("apkVersionLabel").orEmpty().ifBlank { "Latest Free APK" },
+                        promoTagline = doc.getString("promoTagline").orEmpty()
+                            .ifBlank { "Rajasthan RAS, SI, Patwar, REET & Sainik Exam Preparation" },
                         updatedAt = doc.getTimestamp("updatedAt")
                     )
                 } else CommunityConfig()
@@ -644,8 +661,88 @@ class TrustAndScholarshipRepository(
             "websiteUrl" to cfg.websiteUrl.trim().ifBlank { "https://smartstudyraj.netlify.app" }.take(500),
             "helplinePhone" to cfg.helplinePhone.trim().take(40),
             "supportEmail" to cfg.supportEmail.trim().take(120),
+            "apkDownloadUrl" to cfg.apkDownloadUrl.trim().take(500),
+            "apkVersionLabel" to cfg.apkVersionLabel.trim().ifBlank { "Latest Free APK" }.take(60),
+            "promoTagline" to cfg.promoTagline.trim().take(240),
             "updatedAt" to Timestamp.now()
         )
         db.collection("cms_community_config").document("main").set(payload).await()
+    }
+
+    // -------------------------------------------------------------------------
+    // Verified Referral Claims (One-time claim per student; Admin sees totals)
+    // -------------------------------------------------------------------------
+    fun observeMyReferralClaim(): Flow<ReferralClaimInfo?> = callbackFlow {
+        val uid = currentUid()
+        if (uid == null) {
+            trySend(null)
+            close()
+            return@callbackFlow
+        }
+        val listener = db.collection("referral_claims").document(uid)
+            .addSnapshotListener { doc, _ ->
+                if (doc != null && doc.exists()) {
+                    trySend(
+                        ReferralClaimInfo(
+                            claimerUid = doc.getString("claimerUid") ?: doc.id,
+                            claimerCode = doc.getString("claimerCode").orEmpty(),
+                            referrerCode = doc.getString("referrerCode").orEmpty(),
+                            bonusXp = (doc.getLong("bonusXp") ?: 100L).toInt(),
+                            createdAt = doc.getTimestamp("createdAt")
+                        )
+                    )
+                } else {
+                    trySend(null)
+                }
+            }
+        awaitClose { listener.remove() }
+    }
+
+    fun observeAllReferralClaims(isAdmin: Boolean): Flow<List<ReferralClaimInfo>> = callbackFlow {
+        if (!isAdmin) {
+            trySend(emptyList())
+            close()
+            return@callbackFlow
+        }
+        val listener = db.collection("referral_claims")
+            .addSnapshotListener { snap, err ->
+                if (err != null) {
+                    trySend(emptyList())
+                    return@addSnapshotListener
+                }
+                val list = snap?.documents?.mapNotNull { doc ->
+                    runCatching {
+                        ReferralClaimInfo(
+                            claimerUid = doc.getString("claimerUid") ?: doc.id,
+                            claimerCode = doc.getString("claimerCode").orEmpty(),
+                            referrerCode = doc.getString("referrerCode").orEmpty(),
+                            bonusXp = (doc.getLong("bonusXp") ?: 100L).toInt(),
+                            createdAt = doc.getTimestamp("createdAt")
+                        )
+                    }.getOrNull()
+                }.orEmpty().sortedByDescending { it.createdAt?.seconds ?: 0L }
+                trySend(list)
+            }
+        awaitClose { listener.remove() }
+    }
+
+    suspend fun claimReferralCode(
+        myCode: String,
+        friendCode: String,
+        bonusXp: Int = 100
+    ): Result<Unit> = runCatching {
+        val uid = currentUid() ?: error("Please sign in with Google first.")
+        val cleanMine = myCode.trim().uppercase().take(32)
+        val cleanFriend = friendCode.trim().uppercase().take(32)
+        require(cleanFriend.length in 4..32) { "Enter a valid referral code (4+ characters)." }
+        require(cleanMine != cleanFriend) { "Apna khud ka referral code claim nahi kar sakte!" }
+        val payload = hashMapOf<String, Any>(
+            "claimerUid" to uid,
+            "claimerCode" to cleanMine,
+            "referrerCode" to cleanFriend,
+            "bonusXp" to bonusXp.coerceIn(0, 500),
+            "createdAt" to Timestamp.now()
+        )
+        db.collection("referral_claims").document(uid).set(payload).await()
     }
 }

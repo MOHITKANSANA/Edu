@@ -57,6 +57,49 @@ private val fmtDateTime = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.US)
 private fun formatMillis(ms: Long): String =
     if (ms <= 0L) "Open / Not restricted" else fmtDateTime.format(Date(ms))
 
+private fun copyNumberToClipboard(context: Context, label: String, value: String, onToast: (String) -> Unit) {
+    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    cm.setPrimaryClip(ClipData.newPlainText(label, value))
+    onToast("$label copied: $value")
+}
+
+@Composable
+private fun CopyableNumberRow(
+    label: String,
+    value: String,
+    valueColor: Color,
+    tag: String,
+    onToast: (String) -> Unit
+) {
+    val ctx = LocalContext.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = "$label: $value",
+            color = valueColor,
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = 13.sp,
+            modifier = Modifier.weight(1f)
+        )
+        if (value.isNotBlank()) {
+            IconButton(
+                onClick = { copyNumberToClipboard(ctx, label, value, onToast) },
+                modifier = Modifier.testTag(tag)
+            ) {
+                Icon(
+                    Icons.Filled.ContentCopy,
+                    contentDescription = "Copy $label",
+                    tint = valueColor,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+    }
+}
+
 @Composable
 fun ScholarshipExamHubScreen(
     exams: List<ScholarshipExam>,
@@ -94,6 +137,7 @@ fun ScholarshipExamHubScreen(
     var selectedExamId by remember(exams) { mutableStateOf(exams.firstOrNull()?.id.orEmpty()) }
     var activeTab by remember { mutableIntStateOf(0) } // 0 Reg, 1 Admit, 2 Test, 3 Result
     var runningExam by remember { mutableStateOf<ScholarshipExam?>(null) }
+    var runningReg by remember { mutableStateOf<ScholarshipRegistration?>(null) }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
     LaunchedEffect(Unit) {
@@ -104,26 +148,31 @@ fun ScholarshipExamHubScreen(
     }
 
     val activeExam = exams.firstOrNull { it.id == selectedExamId } ?: exams.firstOrNull()
-    val myReg = remember(registrations, activeExam?.id, currentUid) {
-        registrations.firstOrNull { it.examId == activeExam?.id && it.studentUid == currentUid }
+    val myRegs = remember(registrations, activeExam?.id, currentUid) {
+        registrations.filter { it.examId == activeExam?.id && it.studentUid == currentUid }
     }
+    val myApprovedRegs = remember(myRegs) { myRegs.filter { it.status == "APPROVED" } }
     val examAttempts = remember(attempts, activeExam?.id) {
         attempts.filter { it.examId == activeExam?.id }
     }
     val rankMap = remember(examAttempts) { computeCompetitionRanks(examAttempts) }
-    val myAttempt = remember(examAttempts, currentUid) {
-        examAttempts.firstOrNull { it.studentUid == currentUid }
+    val myAttempts = remember(examAttempts, currentUid) {
+        examAttempts.filter { it.studentUid == currentUid }
     }
 
-    if (runningExam != null && myReg != null) {
+    if (runningExam != null && runningReg != null) {
         ScholarshipHardStopTestRunner(
             exam = runningExam!!,
-            reg = myReg,
+            reg = runningReg!!,
             onFinish = { att ->
                 runningExam = null
+                runningReg = null
                 onSubmitAttempt(att) { activeTab = 3 }
             },
-            onCancel = { runningExam = null }
+            onCancel = {
+                runningExam = null
+                runningReg = null
+            }
         )
         return
     }
@@ -220,7 +269,7 @@ fun ScholarshipExamHubScreen(
         when (activeTab) {
             0 -> RegistrationTab(
                 exam = activeExam,
-                myReg = myReg,
+                myRegs = myRegs,
                 nowMs = nowMs,
                 defaultName = defaultName,
                 defaultDistrict = defaultDistrict,
@@ -236,24 +285,27 @@ fun ScholarshipExamHubScreen(
             )
             1 -> AdmitCardTab(
                 exam = activeExam,
-                myReg = myReg,
+                myApprovedRegs = myApprovedRegs,
                 nowMs = nowMs,
                 onSharePng = { reg -> ScholarshipBitmapRenderer.shareAdmitCardPng(context, activeExam, reg) },
                 onToast = onToast
             )
             2 -> LiveTestGateTab(
                 exam = activeExam,
-                myReg = myReg,
-                myAttempt = myAttempt,
+                myApprovedRegs = myApprovedRegs,
+                myAttempts = myAttempts,
                 nowMs = nowMs,
-                onStartTest = { runningExam = activeExam },
+                onStartTest = { matchedReg ->
+                    runningReg = matchedReg
+                    runningExam = activeExam
+                },
                 onToast = onToast
             )
             else -> ResultTab(
                 exam = activeExam,
                 currentUid = currentUid,
-                myReg = myReg,
-                myAttempt = myAttempt,
+                myApprovedRegs = myApprovedRegs,
+                myAttempts = myAttempts,
                 examAttempts = examAttempts,
                 rankMap = rankMap,
                 batches = batches,
@@ -273,7 +325,7 @@ fun ScholarshipExamHubScreen(
 @Composable
 private fun RegistrationTab(
     exam: ScholarshipExam,
-    myReg: ScholarshipRegistration?,
+    myRegs: List<ScholarshipRegistration>,
     nowMs: Long,
     defaultName: String,
     defaultDistrict: String,
@@ -288,6 +340,9 @@ private fun RegistrationTab(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val isOpen = exam.isRegistrationOpen(nowMs)
+    var showExtraForm by remember(exam.id, myRegs.size) {
+        mutableStateOf(myRegs.isEmpty() || myRegs.all { it.status == "REJECTED" })
+    }
 
     var fullName by remember { mutableStateOf(defaultName) }
     var fatherName by remember { mutableStateOf("") }
@@ -339,10 +394,18 @@ private fun RegistrationTab(
             }
         }
 
-        // If already registered, show status + Auto Numbers
-        if (myReg != null) {
+        // Show ALL registrations submitted by this student (supports multiple forms!)
+        if (myRegs.isNotEmpty()) {
             item {
-                val statusColor = when (myReg.status) {
+                Text(
+                    "आपके रजिस्ट्रेशन (${myRegs.size})",
+                    color = ElectricCyan,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 13.5.sp
+                )
+            }
+            items(myRegs, key = { it.id }) { reg ->
+                val statusColor = when (reg.status) {
                     "APPROVED" -> EmeraldNeon
                     "REJECTED" -> RoseAlert
                     else -> SaffronGold
@@ -352,29 +415,42 @@ private fun RegistrationTab(
                     color = ObsidianCard,
                     border = BorderStroke(1.4.dp, statusColor)
                 ) {
-                    Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("आवेदन स्थिति: ${myReg.status}", color = statusColor, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
-                        Text("नाम: ${myReg.fullName} • पिता: ${myReg.fatherName}", color = ObsidianTextPrimary, fontSize = 13.sp)
-                        Text("DOB: ${myReg.dob} • कैटेगरी: ${myReg.category} • जिला: ${myReg.district}", color = ObsidianTextSecondary, fontSize = 12.sp)
-                        if (myReg.status == "APPROVED") {
+                    Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text("आवेदन स्थिति: ${reg.status}", color = statusColor, fontWeight = FontWeight.ExtraBold, fontSize = 14.5.sp)
+                        Text("नाम: ${reg.fullName} • पिता: ${reg.fatherName}", color = ObsidianTextPrimary, fontSize = 13.sp)
+                        Text("DOB: ${reg.dob} • कैटेगरी: ${reg.category} • जिला: ${reg.district}", color = ObsidianTextSecondary, fontSize = 12.sp)
+                        if (reg.status == "APPROVED") {
                             Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFF064E3B)) {
-                                Column(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    Text("Application No.: ${myReg.applicationNumber}", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
-                                    Text("Roll No.: ${myReg.rollNumber}", color = WarmGold, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
-                                    Text("Seat No.: ${myReg.seatNumber}", color = ElectricCyan, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
+                                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp)) {
+                                    CopyableNumberRow("Application No.", reg.applicationNumber, Color.White, "copy_app_${reg.id}", onToast)
+                                    CopyableNumberRow("Roll No.", reg.rollNumber, WarmGold, "copy_roll_${reg.id}", onToast)
+                                    CopyableNumberRow("Seat No.", reg.seatNumber, ElectricCyan, "copy_seat_${reg.id}", onToast)
                                 }
                             }
-                        } else if (myReg.status == "PENDING") {
-                            Text("एडमिन अप्रूवल के बाद आपका Application No., Roll No. और Seat No. स्वतः बन जाएगा।", color = ObsidianTextSecondary, fontSize = 11.5.sp)
-                        } else if (myReg.adminNote.isNotBlank()) {
-                            Text("कारण: ${myReg.adminNote}", color = RoseAlert, fontSize = 12.sp)
+                        } else if (reg.status == "PENDING") {
+                            Text("एडमिन अप्रूवल के बाद आपका अंकों वाला Application No., Roll No. और Seat No. स्वतः बन जाएगा।", color = ObsidianTextSecondary, fontSize = 11.5.sp)
+                        } else if (reg.adminNote.isNotBlank()) {
+                            Text("कारण: ${reg.adminNote}", color = RoseAlert, fontSize = 12.sp)
                         }
+                    }
+                }
+            }
+            if (isOpen && !showExtraForm) {
+                item {
+                    OutlinedButton(
+                        onClick = { showExtraForm = true },
+                        border = BorderStroke(1.2.dp, SaffronGold),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("sch_add_another_reg_btn")
+                    ) {
+                        Icon(Icons.Filled.AddCircleOutline, contentDescription = null, tint = SaffronGold, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("➕ नया / दूसरा स्कॉलरशिप रजिस्ट्रेशन करें", color = SaffronGold, fontWeight = FontWeight.ExtraBold)
                     }
                 }
             }
         }
 
-        if (isOpen && (myReg == null || myReg.status == "REJECTED")) {
+        if (isOpen && showExtraForm) {
             item {
                 Column(
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(ObsidianCard)
@@ -505,6 +581,10 @@ private fun RegistrationTab(
                                 return@Button
                             }
                             onSubmit(fullName, fatherName, dob, district, category, medium, mobile, photoUrl, paymentShotUrl)
+                            fatherName = ""
+                            dob = ""
+                            photoUrl = ""
+                            paymentShotUrl = ""
                         },
                         enabled = !busy,
                         colors = ButtonDefaults.buttonColors(containerColor = SaffronGold),
@@ -521,15 +601,17 @@ private fun RegistrationTab(
 @Composable
 private fun AdmitCardTab(
     exam: ScholarshipExam,
-    myReg: ScholarshipRegistration?,
+    myApprovedRegs: List<ScholarshipRegistration>,
     nowMs: Long,
     onSharePng: (ScholarshipRegistration) -> Unit,
     onToast: (String) -> Unit
 ) {
     val released = exam.isAdmitCardReleased(nowMs)
-    var appInput by remember(myReg?.applicationNumber) { mutableStateOf(myReg?.applicationNumber.orEmpty()) }
-    var dobInput by remember(myReg?.dob) { mutableStateOf(myReg?.dob.orEmpty()) }
-    var verified by remember { mutableStateOf(false) }
+    var selectedRegId by remember(myApprovedRegs) { mutableStateOf(myApprovedRegs.firstOrNull()?.id.orEmpty()) }
+    val myReg = myApprovedRegs.firstOrNull { it.id == selectedRegId } ?: myApprovedRegs.firstOrNull()
+    var appInput by remember(myReg?.id, myReg?.applicationNumber) { mutableStateOf(myReg?.applicationNumber.orEmpty()) }
+    var dobInput by remember(myReg?.id, myReg?.dob) { mutableStateOf(myReg?.dob.orEmpty()) }
+    var verified by remember(myReg?.id) { mutableStateOf(false) }
 
     LazyColumn(contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (!released) {
@@ -544,7 +626,7 @@ private fun AdmitCardTab(
             return@LazyColumn
         }
 
-        if (myReg == null || myReg.status != "APPROVED") {
+        if (myReg == null) {
             item {
                 Surface(shape = RoundedCornerShape(18.dp), color = ObsidianCard, border = BorderStroke(1.dp, RoseAlert)) {
                     Text(
@@ -555,6 +637,22 @@ private fun AdmitCardTab(
                 }
             }
             return@LazyColumn
+        }
+
+        if (myApprovedRegs.size > 1) {
+            item {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(myApprovedRegs, key = { it.id }) { reg ->
+                        val active = reg.id == myReg.id
+                        FilterChip(
+                            selected = active,
+                            onClick = { selectedRegId = reg.id },
+                            label = { Text("${reg.fullName} (${reg.applicationNumber})", fontSize = 11.sp) },
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        )
+                    }
+                }
+            }
         }
 
         item {
@@ -588,10 +686,11 @@ private fun AdmitCardTab(
                     color = Color(0xFF132245),
                     border = BorderStroke(1.5.dp, SaffronGold)
                 ) {
-                    Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("OFFICIAL ADMIT CARD", color = SaffronGold, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
-                        Text("Application No.: ${myReg.applicationNumber}", color = Color.White, fontWeight = FontWeight.Bold)
-                        Text("Roll No.: ${myReg.rollNumber}  •  Seat No.: ${myReg.seatNumber}", color = ElectricCyan, fontWeight = FontWeight.Bold)
+                        CopyableNumberRow("Application No.", myReg.applicationNumber, Color.White, "admit_copy_app_${myReg.id}", onToast)
+                        CopyableNumberRow("Roll No.", myReg.rollNumber, WarmGold, "admit_copy_roll_${myReg.id}", onToast)
+                        CopyableNumberRow("Seat No.", myReg.seatNumber, ElectricCyan, "admit_copy_seat_${myReg.id}", onToast)
                         Text("नाम: ${myReg.fullName} • पिता: ${myReg.fatherName}", color = ObsidianTextPrimary)
                         Text("DOB: ${myReg.dob} • कैटेगरी: ${myReg.category} • माध्यम: ${myReg.medium}", color = ObsidianTextSecondary, fontSize = 12.sp)
                         Text("परीक्षा समय: ${formatMillis(exam.examStartMillis)} से ${formatMillis(exam.examEndMillis)}", color = WarmGold, fontSize = 12.sp)
@@ -615,10 +714,10 @@ private fun AdmitCardTab(
 @Composable
 private fun LiveTestGateTab(
     exam: ScholarshipExam,
-    myReg: ScholarshipRegistration?,
-    myAttempt: ScholarshipAttempt?,
+    myApprovedRegs: List<ScholarshipRegistration>,
+    myAttempts: List<ScholarshipAttempt>,
     nowMs: Long,
-    onStartTest: () -> Unit,
+    onStartTest: (ScholarshipRegistration) -> Unit,
     onToast: (String) -> Unit
 ) {
     val open = exam.isExamWindowOpen(nowMs)
@@ -627,12 +726,17 @@ private fun LiveTestGateTab(
     var rollNo by remember { mutableStateOf("") }
     var seatNo by remember { mutableStateOf("") }
 
+    val attemptedRolls = remember(myAttempts) { myAttempts.map { it.rollNumber }.toSet() }
+    val pendingRegs = remember(myApprovedRegs, attemptedRolls) {
+        myApprovedRegs.filter { it.rollNumber !in attemptedRolls }
+    }
+
     LazyColumn(contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (myAttempt != null) {
+        if (myApprovedRegs.isNotEmpty() && pendingRegs.isEmpty()) {
             item {
                 Surface(shape = RoundedCornerShape(18.dp), color = ObsidianCard, border = BorderStroke(1.dp, EmeraldNeon)) {
                     Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("✅ आप यह टेस्ट सबमिट कर चुके हैं", color = EmeraldNeon, fontWeight = FontWeight.ExtraBold)
+                        Text("✅ आप सभी रजिस्टर्ड रोल नंबर का टेस्ट सबमिट कर चुके हैं", color = EmeraldNeon, fontWeight = FontWeight.ExtraBold)
                         Text("रिजल्ट टैब में घोषित तारीख पर अपना रैंक और कट-ऑफ देखें।", color = ObsidianTextSecondary, fontSize = 12.sp)
                     }
                 }
@@ -653,7 +757,7 @@ private fun LiveTestGateTab(
                 }
             }
         }
-        if (open && myReg?.status == "APPROVED") {
+        if (open && pendingRegs.isNotEmpty()) {
             item {
                 Column(
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(ObsidianCard)
@@ -661,21 +765,37 @@ private fun LiveTestGateTab(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text("टेस्ट शुरू करने हेतु एडमिट कार्ड जानकारी डालें", color = SaffronGold, fontWeight = FontWeight.Bold)
+                    if (pendingRegs.size > 1) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(pendingRegs, key = { it.id }) { reg ->
+                                AssistChip(
+                                    onClick = {
+                                        appNo = reg.applicationNumber
+                                        rollNo = reg.rollNumber
+                                        seatNo = reg.seatNumber
+                                    },
+                                    label = { Text("${reg.fullName} (${reg.rollNumber})", fontSize = 11.sp) },
+                                    modifier = Modifier.heightIn(min = 48.dp)
+                                )
+                            }
+                        }
+                    }
                     OutlinedTextField(value = appNo, onValueChange = { appNo = it }, label = { Text("Application Number") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = rollNo, onValueChange = { rollNo = it }, label = { Text("Roll Number") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = seatNo, onValueChange = { seatNo = it }, label = { Text("Seat Number") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     Button(
                         onClick = {
+                            val matched = pendingRegs.firstOrNull { reg ->
+                                appNo.trim().equals(reg.applicationNumber, true) &&
+                                    rollNo.trim().equals(reg.rollNumber, true) &&
+                                    seatNo.trim().equals(reg.seatNumber, true)
+                            }
                             if (exam.questions().isEmpty()) {
                                 onToast("अभी प्रश्न पत्र अपलोड नहीं हुआ है।")
                             } else if (allowedSec <= 0) {
                                 onToast("परीक्षा समय समाप्त हो चुका है।")
-                            } else if (
-                                appNo.trim().equals(myReg.applicationNumber, true) &&
-                                rollNo.trim().equals(myReg.rollNumber, true) &&
-                                seatNo.trim().equals(myReg.seatNumber, true)
-                            ) {
-                                onStartTest()
+                            } else if (matched != null) {
+                                onStartTest(matched)
                             } else {
                                 onToast("Application No., Roll No., या Seat No. गलत है।")
                             }
@@ -795,8 +915,8 @@ private fun ScholarshipHardStopTestRunner(
 private fun ResultTab(
     exam: ScholarshipExam,
     currentUid: String,
-    myReg: ScholarshipRegistration?,
-    myAttempt: ScholarshipAttempt?,
+    myApprovedRegs: List<ScholarshipRegistration>,
+    myAttempts: List<ScholarshipAttempt>,
     examAttempts: List<ScholarshipAttempt>,
     rankMap: Map<String, Int>,
     batches: List<BatchEntity>,
@@ -808,8 +928,10 @@ private fun ResultTab(
     val released = exam.isResultReleased(nowMs)
     val cutoffs = remember(exam.cutoffsJson) { exam.cutoffMap() }
     val rewardIds = remember(exam.rewardBatchIdsCsv) { exam.rewardBatchIds() }
-    var rollInput by remember(myReg?.rollNumber) { mutableStateOf(myReg?.rollNumber.orEmpty()) }
-    var seatInput by remember(myReg?.seatNumber) { mutableStateOf(myReg?.seatNumber.orEmpty()) }
+    var selectedRegId by remember(myApprovedRegs) { mutableStateOf(myApprovedRegs.firstOrNull()?.id.orEmpty()) }
+    val myReg = myApprovedRegs.firstOrNull { it.id == selectedRegId } ?: myApprovedRegs.firstOrNull()
+    var rollInput by remember(myReg?.id, myReg?.rollNumber) { mutableStateOf(myReg?.rollNumber.orEmpty()) }
+    var seatInput by remember(myReg?.id, myReg?.seatNumber) { mutableStateOf(myReg?.seatNumber.orEmpty()) }
     var foundAttempt by remember { mutableStateOf<ScholarshipAttempt?>(null) }
 
     LazyColumn(contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -823,6 +945,21 @@ private fun ResultTab(
                 }
             }
             return@LazyColumn
+        }
+
+        if (myApprovedRegs.size > 1) {
+            item {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(myApprovedRegs, key = { it.id }) { reg ->
+                        FilterChip(
+                            selected = reg.id == myReg?.id,
+                            onClick = { selectedRegId = reg.id },
+                            label = { Text("${reg.fullName} (${reg.rollNumber})", fontSize = 11.sp) },
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        )
+                    }
+                }
+            }
         }
 
         item {
@@ -839,7 +976,7 @@ private fun ResultTab(
                         val hit = examAttempts.firstOrNull {
                             it.rollNumber.equals(rollInput.trim(), true) &&
                                 it.seatNumber.equals(seatInput.trim(), true)
-                        } ?: myAttempt?.takeIf { rollInput.isBlank() }
+                        } ?: myAttempts.firstOrNull { rollInput.isBlank() || it.rollNumber.equals(rollInput.trim(), true) }
                         if (hit == null) onToast("इस Roll/Seat No. का रिजल्ट नहीं मिला।")
                         foundAttempt = hit
                     },
@@ -864,9 +1001,12 @@ private fun ResultTab(
                     color = ObsidianCard,
                     border = BorderStroke(1.6.dp, if (qualified) EmeraldNeon else RoseAlert)
                 ) {
-                    Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(if (qualified) "🎉 बधाई! आप चयनित (QUALIFIED) हैं" else "असफल (NOT QUALIFIED)", color = if (qualified) EmeraldNeon else RoseAlert, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
                         Text("नाम: ${att.displayName} • कैटेगरी: ${att.category}", color = ObsidianTextPrimary)
+                        CopyableNumberRow("Application No.", att.applicationNumber, Color.White, "res_copy_app_${att.id}", onToast)
+                        CopyableNumberRow("Roll No.", att.rollNumber, WarmGold, "res_copy_roll_${att.id}", onToast)
+                        CopyableNumberRow("Seat No.", att.seatNumber, ElectricCyan, "res_copy_seat_${att.id}", onToast)
                         Text("अंक: ${att.score} / ${att.totalMarks}   •   रैंक: #$rank", color = SaffronGold, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
                         if (catCutoff != null) {
                             Text("आपकी कैटेगरी (${att.category}) कट-ऑफ: $catCutoff / ${att.totalMarks}", color = ElectricCyan, fontSize = 12.5.sp)
@@ -886,6 +1026,23 @@ private fun ResultTab(
                                     fontWeight = FontWeight.ExtraBold
                                 )
                             }
+                        }
+                        val resultCtx = LocalContext.current
+                        OutlinedButton(
+                            onClick = {
+                                ScholarshipBitmapRenderer.shareRankCardPng(
+                                    context = resultCtx,
+                                    examTitle = exam.title,
+                                    attempt = att,
+                                    rankPos = rank
+                                )
+                            },
+                            border = BorderStroke(1.dp, ElectricCyan),
+                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("sch_share_rank_card_btn")
+                        ) {
+                            Icon(Icons.Filled.Share, contentDescription = "Share Rank Card", tint = ElectricCyan, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("रैंक कार्ड शेयर करें (WhatsApp Status)", color = ElectricCyan, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
                         }
                     }
                 }

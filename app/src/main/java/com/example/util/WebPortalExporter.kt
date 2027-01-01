@@ -112,50 +112,80 @@ h1,h2{color:#f59e0b;margin-top:22px}h1{margin-top:0}a{color:#22d3ee}
         val site = escapeHtml(cfg.websiteUrl.ifBlank { "https://smartstudyraj.netlify.app" })
         val email = escapeHtml(cfg.supportEmail.ifBlank { "mohitkansana82@gmail.com" })
         val phone = escapeHtml(cfg.helplinePhone)
+        val apkHref = escapeHtml(cfg.apkDownloadUrl.trim().ifBlank { "superras://open" })
+        val apkLabel = escapeHtml(cfg.apkVersionLabel.ifBlank { "Latest Free APK" })
+        val tagline = escapeHtml(cfg.promoTagline.ifBlank { "Rajasthan RAS, SI, Patwar, REET & Sainik Exam Preparation" })
+        val ctaText = if (cfg.apkDownloadUrl.isNotBlank()) "Download Free APK" else "Launch Android App"
         val waBtn = if (cfg.whatsappUrl.isNotBlank()) """<a class="btn sec" href="${escapeHtml(cfg.whatsappUrl)}">WhatsApp Channel</a>""" else ""
         val tgBtn = if (cfg.telegramUrl.isNotBlank()) """<a class="btn sec" href="${escapeHtml(cfg.telegramUrl)}">Telegram Group</a>""" else ""
         val ytBtn = if (cfg.youtubeUrl.isNotBlank()) """<a class="btn sec" href="${escapeHtml(cfg.youtubeUrl)}">YouTube Classes</a>""" else ""
         return """
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>SUPER RAS RAJASTHAN — Official Coaching Portal</title>
-<meta name="description" content="Official RPSC RAS Pre & Mains coaching app — Live classes, PDF annotations, Scholarship Exams with Admit Card, Toppers Copies, and PYQ Bank.">
+<title>Super RAS Rajasthan — Free APK Download &amp; Official Portal</title>
+<meta name="description" content="$tagline — Free Scholarship Exam, Live Courses, Test Series, PDF Notes &amp; PYQ Bank.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="$site">
+<meta property="og:title" content="Super RAS Rajasthan — Free Exam Prep App">
+<meta property="og:description" content="$tagline. Download free APK for Scholarship Tests, Admit Cards, Mock Series &amp; Free PDFs!">
+<meta name="twitter:card" content="summary_large_image">
 <style>
 *{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,sans-serif;background:linear-gradient(160deg,#060913,#111a34 55%,#1e1233);color:#f8fafc;min-height:100vh}
-.wrap{max-width:960px;margin:auto;padding:24px 18px 64px}
-header{display:flex;align-items:center;justify-content:space-between;padding:10px 0 28px}
-.brand{font-weight:900;letter-spacing:.6px;color:#f59e0b;font-size:19px}
-.hero{background:rgba(19,28,49,.86);border:1px solid rgba(245,158,11,.35);border-radius:24px;padding:34px 24px;text-align:center}
+.wrap{max-width:960px;margin:auto;padding:22px 16px 64px}
+header{display:flex;align-items:center;justify-content:space-between;padding:8px 0 24px;gap:12px}
+.brand{font-weight:900;letter-spacing:.5px;color:#f59e0b;font-size:18px}
+.pill{display:inline-block;padding:6px 14px;border-radius:999px;background:rgba(16,185,129,.18);border:1px solid rgba(16,185,129,.55);color:#6ee7b7;font-size:12px;font-weight:700;margin-bottom:14px}
+.hero{background:rgba(19,28,49,.88);border:1.5px solid rgba(245,158,11,.42);border-radius:26px;padding:34px 22px;text-align:center}
 h1{font-size:32px;line-height:1.18;margin:0 0 12px}
-p.lead{color:#cbd5e1;max-width:620px;margin:0 auto 24px}
+p.lead{color:#cbd5e1;max-width:640px;margin:0 auto 22px;font-size:15px}
+.refbox{display:none;max-width:420px;margin:0 auto 18px;padding:12px 16px;border-radius:14px;background:rgba(245,158,11,.18);border:1px solid #f59e0b;color:#fde68a;font-size:13px;font-weight:700}
 .btns{display:flex;flex-wrap:wrap;gap:12px;justify-content:center}
-.btn{display:inline-block;padding:13px 22px;border-radius:14px;text-decoration:none;font-weight:800;font-size:14px;background:#f59e0b;color:#0b0e17}
-.btn.sec{background:#1e293b;color:#f8fafc;border:1px solid #334155}
+.btn{display:inline-block;padding:14px 24px;border-radius:14px;text-decoration:none;font-weight:800;font-size:15px;background:linear-gradient(135deg,#f59e0b,#ea580c);color:#0b0e17}
+.btn.open{background:#10b981;color:#052e16}
+.btn.sec{background:#1e293b;color:#f8fafc;border:1px solid #334155;font-size:13px;padding:11px 18px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-top:26px}
 .card{background:#131c31;border:1px solid #26324d;border-radius:18px;padding:18px}
 .card h3{color:#22d3ee;margin:0 0 6px;font-size:16px}.card p{color:#94a3b8;margin:0;font-size:13px}
+.steps{margin-top:28px;background:rgba(15,23,42,.92);border:1px solid rgba(56,189,248,.35);border-radius:20px;padding:22px}
+.steps h2{margin:0 0 12px;font-size:19px;color:#38bdf8}
+.step{display:flex;gap:12px;align-items:flex-start;margin:10px 0;color:#e2e8f0;font-size:13.5px}
+.num{flex:0 0 28px;height:28px;border-radius:50%;background:#f59e0b;color:#0b0e17;font-weight:900;display:flex;align-items:center;justify-content:center;font-size:13px}
 footer{text-align:center;color:#94a3b8;font-size:12px;margin-top:38px}
 footer a{color:#f59e0b;text-decoration:none}
 </style></head><body><div class="wrap">
-<header><div class="brand">SUPER RAS RAJASTHAN</div><a class="btn" href="superras://open">Open App</a></header>
+<header><div class="brand">SUPER RAS RAJASTHAN</div><a class="btn sec" id="openAppTop" href="superras://open">Open App</a></header>
 <section class="hero">
-<h1>RPSC RAS Pre &amp; Mains Preparation, Upgraded</h1>
-<p class="lead">Live batches, page-anchored PDF highlighting, Scholarship Exams with official Roll No. Admit Cards, Toppers Copies, PYQ Bank, and daily revision streaks.</p>
+<div class="pill">✓ $apkLabel • Official Direct Download</div>
+<h1>$tagline</h1>
+<p class="lead">Live batches, free Scholarship Exams with official Roll No. Admit Cards, Test Series with negative marking, PDF Notes, PYQ Bank &amp; daily revision streaks.</p>
+<div class="refbox" id="refBanner"></div>
 <div class="btns">
-<a class="btn" href="superras://open">Launch Android App</a>
+<a class="btn" href="$apkHref">⬇ $ctaText</a>
+<a class="btn open" id="openAppHero" href="superras://open">Already Installed? Open App</a>
+</div>
+<div class="btns" style="margin-top:14px">
 $waBtn $tgBtn $ytBtn
 </div>
 </section>
+<section class="steps">
+<h2>Safe Install Guide (3 Easy Steps)</h2>
+<div class="step"><div class="num">1</div><div><strong>Download APK:</strong> Upar diye <em>Download Free APK</em> button par tap karein aur file download hone dein.</div></div>
+<div class="step"><div class="num">2</div><div><strong>Allow Install:</strong> Browser pooche to <em>Settings → Allow from this source</em> ON karein (sirf official website se download karein).</div></div>
+<div class="step"><div class="num">3</div><div><strong>Sign In &amp; Start:</strong> App kholkar Google Sign-In karein. Scholarship Test, Free PDFs aur Test Series turant ready!</div></div>
+</section>
 <section class="grid">
-<div class="card"><h3>Scholarship Admit Card</h3><p>Register online, get Admin-verified Roll Number &amp; QR Admit Card, attempt test &amp; claim fee waiver.</p></div>
-<div class="card"><h3>Toppers Copy Showcase</h3><p>Study evaluated RAS Mains GS I-IV answer copies directly inside our annotating PDF viewer.</p></div>
-<div class="card"><h3>PYQ Bank &amp; Timer</h3><p>Solve authentic previous year RPSC papers with realistic exam countdown mode.</p></div>
-<div class="card"><h3>Smart Notes &amp; Streaks</h3><p>Highlight PDFs page-by-page, track syllabus progress, earn certificates &amp; share Parent Reports.</p></div>
+<div class="card"><h3>Scholarship Admit Card</h3><p>Register online, get Admin-verified Roll &amp; Seat Number Admit Card, attempt test &amp; win free courses.</p></div>
+<div class="card"><h3>Live Courses &amp; PDFs</h3><p>Stream batches with Google Drive PDFs, saved progress &amp; quick doubt support.</p></div>
+<div class="card"><h3>Test Series &amp; PYQs</h3><p>Real exam timer, negative marking, instant scorecard &amp; shareable challenge cards.</p></div>
+<div class="card"><h3>Refer &amp; Earn XP</h3><p>Invite classmates using your code and earn +100 Bonus XP &amp; Top Promoter recognition.</p></div>
 </section>
 <footer>
-<p>© SUPER RAS RAJASTHAN • <a href="$site">$site</a> • Support: <a href="mailto:$email">$email</a>${if (phone.isNotBlank()) " • Helpline: $phone" else ""}</p>
+<p>© Super RAS Rajasthan • <a href="$site">$site</a> • Support: <a href="mailto:$email">$email</a>${if (phone.isNotBlank()) " • Helpline: $phone" else ""}</p>
 <p><a href="privacy.html">Privacy Policy &amp; Terms</a></p>
-</footer></div></body></html>
+</footer></div>
+<script>
+(function(){var r=new URLSearchParams(window.location.search).get('ref');if(r){r=r.replace(/[^a-zA-Z0-9_-]/g,'').toUpperCase().slice(0,24);if(r){var b=document.getElementById('refBanner');b.style.display='block';b.textContent='🎁 Friend Invite Code: '+r+' — Install app & enter this code for +100 Bonus XP!';var u='superras://open?ref='+encodeURIComponent(r);document.getElementById('openAppTop').href=u;document.getElementById('openAppHero').href=u;}}})();
+</script></body></html>
         """.trimIndent()
     }
 

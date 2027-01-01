@@ -126,27 +126,14 @@ fun AdminTestSeriesTab(
                                     }
                                 }
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                FilledTonalButton(
-                                    onClick = { seriesPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Icon(Icons.Filled.PhotoLibrary, null, Modifier.size(16.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(if (sImageUrl.isNotBlank()) "Image Ready ✓" else "Upload Series Image", fontSize = 12.sp)
-                                }
-                                if (sImageUrl.isNotBlank()) {
-                                    OutlinedButton(onClick = { sImageUrl = "" }) { Text("Clear") }
-                                }
-                            }
-                            if (sImageUrl.isNotBlank()) {
-                                SmartImage(
-                                    model = sImageUrl,
-                                    contentDescription = "Series preview",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxWidth().height(110.dp).clip(RoundedCornerShape(12.dp))
-                                )
-                            }
+                            com.example.util.PresetBannerPicker(
+                                selectedUrl = sImageUrl,
+                                onSelectUrl = { sImageUrl = it },
+                                onPickCustomGallery = {
+                                    seriesPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                },
+                                label = "Series Cover Image (10 Ready-made + Custom)"
+                            )
                             Button(
                                 onClick = {
                                     if (sTitle.isNotBlank()) {

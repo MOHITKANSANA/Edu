@@ -499,6 +499,27 @@ fun SeriesTestRunnerScreen(
                                 Text("✗ $wrong Wrong", color = Color(0xFFFB7185), fontSize = 13.sp, fontWeight = FontWeight.Bold)
                                 Text("— $unattempted Skip", color = Color(0xFFCBD5E1), fontSize = 13.sp)
                             }
+                            Spacer(Modifier.height(14.dp))
+                            val shareCtx = androidx.compose.ui.platform.LocalContext.current
+                            Button(
+                                onClick = {
+                                    com.example.util.ScholarshipBitmapRenderer.shareQuizScoreCardPng(
+                                        context = shareCtx,
+                                        testTitle = test.title,
+                                        scoreText = "%.2f / %.2f".format(totalScore, maxScore),
+                                        rightCount = correct,
+                                        wrongCount = wrong,
+                                        skipCount = unattempted
+                                    )
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF59E0B), contentColor = Color(0xFF1F1200)),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("series_share_score_btn")
+                            ) {
+                                Icon(Icons.Default.Share, contentDescription = "Share score", modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Share Score & Challenge Friends", fontWeight = FontWeight.ExtraBold, fontSize = 12.5.sp)
+                            }
                         }
                     }
                 }

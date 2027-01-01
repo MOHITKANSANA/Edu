@@ -297,7 +297,7 @@ fun AdminPanelScreen(
                         }
                     }
                 )
-                1 -> AdminBatchesTab(batches, enrollments, onSaveBatch, onDeleteBatch, onToggleBlockEnrollment)
+                1 -> AdminBatchesTab(batches, enrollments, onSaveBatch, onDeleteBatch, onToggleBlockEnrollment, paymentController)
                 2 -> AdminLecturesTab(batches, lectures, onSaveLecture, onDeleteLecture)
                 3 -> AdminTestSeriesTab(
                     batches = batches,
@@ -848,7 +848,8 @@ private fun AdminBatchesTab(
     enrollments: List<CourseEnrollmentEntity>,
     onSave: (BatchEntity) -> Unit,
     onDelete: (BatchEntity) -> Unit,
-    onToggleBlock: (CourseEnrollmentEntity, Boolean) -> Unit
+    onToggleBlock: (CourseEnrollmentEntity, Boolean) -> Unit,
+    paymentController: com.example.viewmodel.UniversalPaymentController? = null
 ) {
     val context = LocalContext.current
     var editingId by remember { mutableLongStateOf(0L) }
@@ -857,7 +858,8 @@ private fun AdminBatchesTab(
     var targetExam by remember { mutableStateOf("RPSC RAS") }
     var teacher by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
-    var imageUrl by remember { mutableStateOf("") }
+    var imageUrl by remember { mutableStateOf("preset://cover_01") }
+    var priceText by remember { mutableStateOf("") }
     var isKhazana by remember { mutableStateOf(false) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -865,7 +867,7 @@ private fun AdminBatchesTab(
     }
 
     fun resetForm() {
-        editingId = 0L; editingCloudId = ""; title = ""; targetExam = "RPSC RAS"; teacher = ""; description = ""; imageUrl = ""; isKhazana = false
+        editingId = 0L; editingCloudId = ""; title = ""; targetExam = "RPSC RAS"; teacher = ""; description = ""; imageUrl = "preset://cover_01"; priceText = ""; isKhazana = false
     }
 
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -880,22 +882,23 @@ private fun AdminBatchesTab(
                     OutlinedTextField(value = targetExam, onValueChange = { targetExam = it }, label = { Text("Target Exam (RAS/Sainik/RMS/RIMC/JNV/Class 8-12)") }, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = teacher, onValueChange = { teacher = it }, label = { Text("Teacher Name") }, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = description, onValueChange = { description = it }, label = { Text("Description") }, modifier = Modifier.fillMaxWidth())
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilledTonalButton(
-                            onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Filled.PhotoLibrary, null, Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(if (imageUrl.isNotBlank()) "Banner Ready ✓" else "Upload Course Image", fontSize = 12.sp)
-                        }
-                        if (imageUrl.isNotBlank()) {
-                            OutlinedButton(onClick = { imageUrl = "" }) { Text("Clear") }
-                        }
-                    }
-                    if (imageUrl.isNotBlank()) {
-                        SmartImage(model = imageUrl, contentDescription = "Course image", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().height(100.dp).clip(RoundedCornerShape(12.dp)))
-                    }
+                    OutlinedTextField(
+                        value = priceText,
+                        onValueChange = { priceText = it.filter(Char::isDigit) },
+                        label = { Text("Price ₹ (optional — blank = FREE)") },
+                        placeholder = { Text("Leave empty for FREE course") },
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("admin_batch_price_input")
+                    )
+                    com.example.util.PresetBannerPicker(
+                        selectedUrl = imageUrl,
+                        onSelectUrl = { imageUrl = it },
+                        onPickCustomGallery = {
+                            picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        },
+                        label = "Course Banner (10 Ready-made + Custom)"
+                    )
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                         Text("Khazana Archive Course?")
                         Switch(checked = isKhazana, onCheckedChange = { isKhazana = it })
@@ -903,19 +906,24 @@ private fun AdminBatchesTab(
                     Button(
                         onClick = {
                             if (title.isNotBlank()) {
-                                onSave(
-                                    BatchEntity(
-                                        id = editingId,
-                                        cloudId = editingCloudId,
-                                        title = title.trim(),
-                                        targetExam = targetExam.ifBlank { "RPSC RAS" },
-                                        teacherName = teacher.ifBlank { "SuperEdu Faculty" },
-                                        description = description.ifBlank { "Complete syllabus course" },
-                                        imageUrl = imageUrl,
-                                        isKhazana = isKhazana,
-                                        published = true
-                                    )
+                                val resolvedCloudId = editingCloudId.ifBlank { "b_${System.currentTimeMillis()}" }
+                                val savedBatch = BatchEntity(
+                                    id = editingId,
+                                    cloudId = resolvedCloudId,
+                                    title = title.trim(),
+                                    targetExam = targetExam.ifBlank { "RPSC RAS" },
+                                    teacherName = teacher.ifBlank { "SuperEdu Faculty" },
+                                    description = description.ifBlank { "Complete syllabus course" },
+                                    imageUrl = imageUrl,
+                                    isKhazana = isKhazana,
+                                    published = true
                                 )
+                                onSave(savedBatch)
+                                val parsedPrice = priceText.toIntOrNull() ?: 0
+                                if (paymentController != null && (editingId > 0L || parsedPrice > 0)) {
+                                    val payKey = com.example.data.cloud.PaymentConfig.keyForBatch(resolvedCloudId, editingId)
+                                    paymentController.updateItemPrice(payKey, parsedPrice)
+                                }
                                 resetForm()
                             }
                         },
@@ -926,6 +934,7 @@ private fun AdminBatchesTab(
             }
         }
         items(batches, key = { it.cloudId.ifBlank { "b_${it.id}" } }) { b ->
+            val currentPrice = paymentController?.priceFor(com.example.data.cloud.PaymentConfig.keyForBatch(b.cloudId, b.id)) ?: 0
             GlassCard(cornerRadius = 14.dp, modifier = Modifier.fillMaxWidth()) {
                 Row(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (b.imageUrl.isNotBlank()) {
@@ -933,10 +942,22 @@ private fun AdminBatchesTab(
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(b.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                        Text("${b.targetExam} • ${b.teacherName}", style = MaterialTheme.typography.labelSmall, color = ElectricCyan)
+                        Text(
+                            "${b.targetExam} • ${b.teacherName} • ${if (currentPrice > 0) "₹$currentPrice" else "FREE"}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ElectricCyan
+                        )
                     }
                     IconButton(onClick = {
-                        editingId = b.id; editingCloudId = b.cloudId; title = b.title; targetExam = b.targetExam; teacher = b.teacherName; description = b.description; imageUrl = b.imageUrl; isKhazana = b.isKhazana
+                        editingId = b.id
+                        editingCloudId = b.cloudId
+                        title = b.title
+                        targetExam = b.targetExam
+                        teacher = b.teacherName
+                        description = b.description
+                        imageUrl = b.imageUrl
+                        priceText = if (currentPrice > 0) currentPrice.toString() else ""
+                        isKhazana = b.isKhazana
                     }) { Icon(Icons.Filled.Edit, contentDescription = "Edit Course", tint = SaffronGold) }
                     IconButton(onClick = { onDelete(b) }) { Icon(Icons.Filled.DeleteOutline, contentDescription = "Delete Course", tint = RoseAlert) }
                 }

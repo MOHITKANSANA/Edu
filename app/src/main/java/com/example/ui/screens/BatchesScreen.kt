@@ -66,7 +66,8 @@ fun BatchesScreen(
     onSaveLecture: (LectureEntity, Boolean) -> Unit = { _, _ -> },
     paymentConfig: com.example.data.cloud.PaymentConfig = com.example.data.cloud.PaymentConfig(),
     paymentOrders: List<com.example.data.cloud.PaymentOrder> = emptyList(),
-    onRequestPayment: (com.example.data.cloud.PaymentRequest) -> Unit = {}
+    onRequestPayment: (com.example.data.cloud.PaymentRequest) -> Unit = {},
+    onSaveBatchPrice: (BatchEntity, Int) -> Unit = { _, _ -> }
 ) {
     val ext = LocalSuperEduColors.current
     var searchQuery by remember { mutableStateOf("") }
@@ -305,8 +306,11 @@ fun BatchesScreen(
     if (showCreateCourseDialog) {
         QuickCreateCourseDialog(
             onDismiss = { showCreateCourseDialog = false },
-            onSave = { b ->
+            onSave = { b, priceInr ->
                 onSaveBatch(b)
+                if (priceInr > 0) {
+                    onSaveBatchPrice(b, priceInr)
+                }
                 showCreateCourseDialog = false
             }
         )
@@ -534,14 +538,15 @@ private fun CourseCard(
 @Composable
 private fun QuickCreateCourseDialog(
     onDismiss: () -> Unit,
-    onSave: (BatchEntity) -> Unit
+    onSave: (BatchEntity, Int) -> Unit
 ) {
     val context = LocalContext.current
     var title by remember { mutableStateOf("") }
     var targetExam by remember { mutableStateOf("RPSC RAS") }
     var teacher by remember { mutableStateOf("") }
     var desc by remember { mutableStateOf("") }
-    var imageUrl by remember { mutableStateOf("") }
+    var priceText by remember { mutableStateOf("") }
+    var imageUrl by remember { mutableStateOf("preset://cover_01") }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) ImageDataUtils.uriToCompactDataUri(context, uri)?.let { imageUrl = it }
@@ -559,29 +564,40 @@ private fun QuickCreateCourseDialog(
                 OutlinedTextField(value = targetExam, onValueChange = { targetExam = it }, label = { Text("Target Exam") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = teacher, onValueChange = { teacher = it }, label = { Text("Teacher Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = desc, onValueChange = { desc = it }, label = { Text("Description") }, maxLines = 3, modifier = Modifier.fillMaxWidth())
-                FilledTonalButton(
-                    onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Filled.PhotoLibrary, null, Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(if (imageUrl.isNotBlank()) "Image Selected ✓" else "Upload Course Image")
-                }
+                OutlinedTextField(
+                    value = priceText,
+                    onValueChange = { priceText = it.filter(Char::isDigit) },
+                    label = { Text("Price ₹ (optional — blank = FREE)") },
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("quick_course_price_input")
+                )
+                com.example.util.PresetBannerPicker(
+                    selectedUrl = imageUrl,
+                    onSelectUrl = { imageUrl = it },
+                    onPickCustomGallery = {
+                        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    },
+                    label = "Course Image (10 Ready-made + Custom)"
+                )
             }
         },
         confirmButton = {
             Button(
                 onClick = {
                     if (title.isNotBlank()) {
+                        val preCloudId = "b_${System.currentTimeMillis()}"
                         onSave(
                             BatchEntity(
+                                cloudId = preCloudId,
                                 title = title.trim(),
                                 targetExam = targetExam.ifBlank { "RPSC RAS" },
                                 teacherName = teacher.ifBlank { "SuperEdu Faculty" },
                                 description = desc.trim(),
                                 imageUrl = imageUrl,
                                 published = true
-                            )
+                            ),
+                            priceText.toIntOrNull() ?: 0
                         )
                     }
                 }

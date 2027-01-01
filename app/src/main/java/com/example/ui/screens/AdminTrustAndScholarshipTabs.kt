@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -34,6 +35,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -476,9 +478,30 @@ fun AdminScholarshipDeskTab(
                         }
 
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            OutlinedTextField(value = appNo, onValueChange = { appNo = it }, label = { Text("App No (auto)") }, singleLine = true, modifier = Modifier.weight(1f))
-                            OutlinedTextField(value = rollNo, onValueChange = { rollNo = it }, label = { Text("Roll (auto)") }, singleLine = true, modifier = Modifier.weight(1f))
-                            OutlinedTextField(value = seatNo, onValueChange = { seatNo = it }, label = { Text("Seat (auto)") }, singleLine = true, modifier = Modifier.weight(1f))
+                            OutlinedTextField(
+                                value = appNo,
+                                onValueChange = { appNo = it.filter(Char::isDigit) },
+                                label = { Text("App No (digits)") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                            OutlinedTextField(
+                                value = rollNo,
+                                onValueChange = { rollNo = it.filter(Char::isDigit) },
+                                label = { Text("Roll (digits)") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                            OutlinedTextField(
+                                value = seatNo,
+                                onValueChange = { seatNo = it.filter(Char::isDigit) },
+                                label = { Text("Seat (digits)") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
                         }
                         OutlinedTextField(value = seatNote, onValueChange = { seatNote = it }, label = { Text("Center / Shift Note (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                         OutlinedTextField(value = adminNote, onValueChange = { adminNote = it }, label = { Text("Rejection / Admin note") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -748,9 +771,16 @@ fun AdminWebTrustPortalTab(controller: TrustAndScholarshipController?) {
     val context = LocalContext.current
     val community by controller.community.collectAsState()
     val domainResult by controller.domainResult.collectAsState()
+    val allReferrals by controller.allReferralClaims.collectAsState()
     val busy by controller.busy.collectAsState()
 
     var showPreview by remember { mutableStateOf(false) }
+    var apkUrl by remember(community.apkDownloadUrl) { mutableStateOf(community.apkDownloadUrl) }
+    var apkVersion by remember(community.apkVersionLabel) { mutableStateOf(community.apkVersionLabel) }
+    var promoTagline by remember(community.promoTagline) { mutableStateOf(community.promoTagline) }
+    var waUrl by remember(community.whatsappUrl) { mutableStateOf(community.whatsappUrl) }
+    var tgUrl by remember(community.telegramUrl) { mutableStateOf(community.telegramUrl) }
+    var ytUrl by remember(community.youtubeUrl) { mutableStateOf(community.youtubeUrl) }
 
     val sha1 = remember { WebPortalExporter.readSigningSha(context, "SHA-1") }
     val sha256 = remember { WebPortalExporter.readSigningSha(context, "SHA-256") }
@@ -759,9 +789,139 @@ fun AdminWebTrustPortalTab(controller: TrustAndScholarshipController?) {
     fun copy(label: String, text: String) {
         val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         cb.setPrimaryClip(ClipData.newPlainText(label, text))
+        android.widget.Toast.makeText(context, "$label copied!", android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    val topPromoters = remember(allReferrals) {
+        allReferrals.groupingBy { it.referrerCode }.eachCount()
+            .entries.sortedByDescending { it.value }.take(8)
     }
 
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // 0. Direct APK Download & Growth Kit Settings
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(ObsidianCard)
+                    .border(1.2.dp, EmeraldNeon.copy(alpha = 0.6f), RoundedCornerShape(18.dp))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("0. Direct APK Download & Growth Settings", color = EmeraldNeon, fontWeight = FontWeight.ExtraBold)
+                Text(
+                    "Yahan apna direct APK download link (GitHub Release / Drive direct / Netlify) daalein, phir neeche se updated index.html export karke smartstudyraj.netlify.app par upload karein.",
+                    color = ObsidianTextSecondary,
+                    fontSize = 11.5.sp
+                )
+                OutlinedTextField(
+                    value = apkUrl,
+                    onValueChange = { apkUrl = it },
+                    label = { Text("Direct APK Download URL (https://...)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("admin_apk_url_input")
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = apkVersion,
+                        onValueChange = { apkVersion = it },
+                        label = { Text("Badge (e.g. v2.4 • 18 MB)") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                OutlinedTextField(
+                    value = promoTagline,
+                    onValueChange = { promoTagline = it },
+                    label = { Text("Website Hero Tagline") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(value = waUrl, onValueChange = { waUrl = it }, label = { Text("WhatsApp Channel URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = tgUrl, onValueChange = { tgUrl = it }, label = { Text("Telegram Group URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = ytUrl, onValueChange = { ytUrl = it }, label = { Text("YouTube Channel URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Button(
+                    onClick = {
+                        controller.saveCommunityConfig(
+                            community.copy(
+                                apkDownloadUrl = apkUrl.trim(),
+                                apkVersionLabel = apkVersion.trim().ifBlank { "Latest Free APK" },
+                                promoTagline = promoTagline.trim(),
+                                whatsappUrl = waUrl.trim(),
+                                telegramUrl = tgUrl.trim(),
+                                youtubeUrl = ytUrl.trim()
+                            )
+                        )
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldNeon, contentColor = Color(0xFF052E16)),
+                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("admin_save_growth_cfg_btn")
+                ) { Text("Save Download & Website Settings", fontWeight = FontWeight.ExtraBold) }
+            }
+        }
+
+        // Ready-made Hindi Promo Templates
+        item {
+            val site = community.websiteUrl.ifBlank { "https://smartstudyraj.netlify.app" }
+            val promos = listOf(
+                "WhatsApp Group Message" to "🔥 राजस्थान के सभी छात्रों के लिए FREE Study App — Super RAS Rajasthan!\n✅ Scholarship Mock Test + Admit Card\n✅ Free PDF Notes, PYQ Bank & Current Affairs\n✅ Test Series (Negative Marking ke saath)\n\n👇 Free APK Download Karein:\n$site",
+                "Telegram Pinned Post" to "📢 OFFICIAL APP LAUNCH — SUPER RAS RAJASTHAN\n\nRAS, SI, Patwar, REET, Sainik & RMS ki tayyari ab ek hi app mein:\n• Live Courses & Recorded Classes\n• Weekly Free Scholarship Exam (Jeetein Free Course!)\n• Rank Card, Daily Quiz & Streak\n\n⬇️ Direct Safe APK Download:\n$site",
+                "YouTube Shorts / Reels Caption" to "Rajasthan GK & RAS Free Mock Test + PDF Notes ke liye hamara official app download karein! Link pinned comment mein 👇\n$site\n#RAS #RPSC #RajasthanGK #SuperRASRajasthan",
+                "Scholarship Drive Post" to "🏆 FREE SCHOLARSHIP EXAM — Form Open!\nRegister karein, apna official Roll No. & Seat No. Admit Card paayein aur top rank par Free Course jeetein!\n\n📲 App Download Link:\n$site"
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(ObsidianCard)
+                    .border(1.dp, SaffronGold.copy(alpha = 0.55f), RoundedCornerShape(18.dp))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("Ready-Made Promo Captions (Copy & Share)", color = SaffronGold, fontWeight = FontWeight.ExtraBold)
+                promos.forEach { (title, body) ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(ObsidianSurface).padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(title, color = ObsidianTextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                            Text(body.lineSequence().first(), color = ObsidianTextSecondary, fontSize = 11.sp, maxLines = 1)
+                        }
+                        IconButton(onClick = { copy(title, body) }) {
+                            Icon(Icons.Default.ContentCopy, contentDescription = "Copy $title", tint = ElectricCyan)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Live Referral Summary
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(ObsidianCard)
+                    .border(1.dp, CyberViolet.copy(alpha = 0.5f), RoundedCornerShape(18.dp))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text("Live Referral Growth (${allReferrals.size} Verified Claims)", color = CyberViolet, fontWeight = FontWeight.ExtraBold)
+                if (topPromoters.isEmpty()) {
+                    Text("Abhi koi referral claim nahi aaya hai. Students ko Refer & Earn screen se Invite Poster share karne ko kahein!", color = ObsidianTextSecondary, fontSize = 11.5.sp)
+                } else {
+                    topPromoters.forEach { (code, count) ->
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Code: $code", color = ObsidianTextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                            Text("$count invites", color = EmeraldNeon, fontWeight = FontWeight.ExtraBold, fontSize = 12.5.sp)
+                        }
+                    }
+                }
+            }
+        }
+
         item {
             Column(
                 modifier = Modifier
@@ -800,7 +960,7 @@ fun AdminWebTrustPortalTab(controller: TrustAndScholarshipController?) {
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("2. Companion Website & Privacy HTML", color = ElectricCyan, fontWeight = FontWeight.Bold)
+                Text("2. High-Conversion Download Website & Privacy HTML", color = ElectricCyan, fontWeight = FontWeight.Bold)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         onClick = {
