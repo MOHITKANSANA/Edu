@@ -1,61 +1,32 @@
 package com.example.ui.screens.pro
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AddAPhoto
-import androidx.compose.material.icons.filled.Badge
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.HourglassTop
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -63,68 +34,91 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.cloud.SCHOLARSHIP_CATEGORIES
 import com.example.data.cloud.ScholarshipAttempt
 import com.example.data.cloud.ScholarshipExam
 import com.example.data.cloud.ScholarshipRegistration
-import com.example.ui.theme.ElectricCyan
-import com.example.ui.theme.EmeraldNeon
-import com.example.ui.theme.ObsidianBorder
-import com.example.ui.theme.ObsidianCanvas
-import com.example.ui.theme.ObsidianCard
-import com.example.ui.theme.ObsidianTextPrimary
-import com.example.ui.theme.ObsidianTextSecondary
-import com.example.ui.theme.RoseAlert
-import com.example.ui.theme.SaffronGold
+import com.example.data.cloud.computeCompetitionRanks
+import com.example.data.local.BatchEntity
+import com.example.ui.theme.*
 import com.example.util.ScholarshipBitmapRenderer
 import com.example.util.WebPortalExporter
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.math.abs
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private val fmtDateTime = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.US)
+
+private fun formatMillis(ms: Long): String =
+    if (ms <= 0L) "Open / Not restricted" else fmtDateTime.format(Date(ms))
 
 @Composable
 fun ScholarshipExamHubScreen(
     exams: List<ScholarshipExam>,
     registrations: List<ScholarshipRegistration>,
     attempts: List<ScholarshipAttempt>,
+    batches: List<BatchEntity>,
     currentUid: String,
     defaultName: String,
     defaultDistrict: String,
+    defaultMobile: String = "",
     busy: Boolean,
-    onSubmitRegistration: (String, String, String, String, String, String, String, String) -> Unit,
+    onSubmitRegistration: (
+        examId: String,
+        fullName: String,
+        fatherName: String,
+        dob: String,
+        district: String,
+        category: String,
+        medium: String,
+        mobile: String,
+        photoDataUrl: String,
+        paymentScreenshotDataUrl: String
+    ) -> Unit,
     onSubmitAttempt: (ScholarshipAttempt, (ScholarshipAttempt) -> Unit) -> Unit,
-    onOpenPdf: (String, String) -> Unit,
-    onOpenFeesScreen: () -> Unit,
+    onClaimFreeCourses: (attemptId: String, batchIds: List<String>, onDone: () -> Unit) -> Unit,
+    onEnrollBatchById: (String) -> Unit,
     onToast: (String) -> Unit,
     onBack: () -> Unit
 ) {
+    BackHandler { onBack() }
     val context = LocalContext.current
-    var selectedExam by remember(exams) { mutableStateOf(exams.firstOrNull()) }
-    var subTab by remember { mutableIntStateOf(0) } // 0 Overview/Form/Admit, 1 Merit List, 2 Answer Key
+    var selectedExamId by remember(exams) { mutableStateOf(exams.firstOrNull()?.id.orEmpty()) }
+    var activeTab by remember { mutableIntStateOf(0) } // 0 Reg, 1 Admit, 2 Test, 3 Result
     var runningExam by remember { mutableStateOf<ScholarshipExam?>(null) }
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
-    val activeExam = selectedExam ?: exams.firstOrNull()
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(5_000L)
+            nowMs = System.currentTimeMillis()
+        }
+    }
+
+    val activeExam = exams.firstOrNull { it.id == selectedExamId } ?: exams.firstOrNull()
     val myReg = remember(registrations, activeExam?.id, currentUid) {
         registrations.firstOrNull { it.examId == activeExam?.id && it.studentUid == currentUid }
     }
     val examAttempts = remember(attempts, activeExam?.id) {
         attempts.filter { it.examId == activeExam?.id }
-            .sortedWith(compareByDescending<ScholarshipAttempt> { it.score }.thenByDescending { it.accuracyPct })
     }
+    val rankMap = remember(examAttempts) { computeCompetitionRanks(examAttempts) }
     val myAttempt = remember(examAttempts, currentUid) {
         examAttempts.firstOrNull { it.studentUid == currentUid }
     }
 
     if (runningExam != null && myReg != null) {
-        ScholarshipTimedRunner(
+        ScholarshipHardStopTestRunner(
             exam = runningExam!!,
             reg = myReg,
             onFinish = { att ->
-                onSubmitAttempt(att) {
-                    runningExam = null
-                    subTab = 1
-                }
+                runningExam = null
+                onSubmitAttempt(att) { activeTab = 3 }
             },
             onCancel = { runningExam = null }
         )
@@ -137,401 +131,540 @@ fun ScholarshipExamHubScreen(
             .background(ObsidianCanvas)
             .windowInsetsPadding(WindowInsets.safeDrawing)
     ) {
-        ProTopBar("Scholarship Exam", "Form → Admit Card → Exam → Merit", onBack)
+        // Colorful Top Scholarship Belt
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.linearGradient(
+                        listOf(Color(0xFFEA580C), Color(0xFFD97706), Color(0xFF1D4ED8))
+                    )
+                )
+                .padding(horizontal = 8.dp, vertical = 12.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                IconButton(onClick = onBack, modifier = Modifier.testTag("sch_back_btn")) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("स्कॉलरशिप परीक्षा पोर्टल", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                    Text(
+                        activeExam?.title ?: "रजिस्ट्रेशन • एडमिट कार्ड • लाइव टेस्ट • रिजल्ट",
+                        color = Color.White.copy(alpha = 0.9f),
+                        fontSize = 11.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
 
-        if (exams.isEmpty()) {
+        if (activeExam == null) {
             Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Default.Badge, contentDescription = null, tint = SaffronGold, modifier = Modifier.size(48.dp))
-                    Text("No Scholarship Exam live right now", color = ObsidianTextPrimary, fontWeight = FontWeight.Bold)
-                    Text("Admin can publish the next Scholarship Exam from Admin Panel → Scholarship tab.", color = ObsidianTextSecondary, fontSize = 13.sp)
+                    Icon(Icons.Filled.EmojiEvents, contentDescription = null, tint = SaffronGold, modifier = Modifier.size(48.dp))
+                    Text("अभी कोई स्कॉलरशिप परीक्षा लाइव नहीं है", color = ObsidianTextPrimary, fontWeight = FontWeight.Bold)
+                    Text("जैसे ही एडमिन नई परीक्षा डालेंगे, आपको नोटिफिकेशन मिल जाएगा।", color = ObsidianTextSecondary, fontSize = 12.sp)
                 }
             }
             return
         }
 
+        // Exam Selector (if multiple exams)
         if (exams.size > 1) {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+            LazyRow(contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(exams, key = { it.id }) { ex ->
-                    val active = activeExam?.id == ex.id
-                    Box(
-                        modifier = Modifier
-                            .height(48.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (active) SaffronGold else ObsidianCard)
-                            .clickable { selectedExam = ex }
-                            .padding(horizontal = 14.dp),
-                        contentAlignment = Alignment.Center
+                    val sel = ex.id == activeExam.id
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = if (sel) SaffronGold else ObsidianCard,
+                        border = BorderStroke(1.dp, if (sel) Color.White else ObsidianBorder),
+                        modifier = Modifier.heightIn(min = 48.dp).clickable { selectedExamId = ex.id }
                     ) {
-                        Text(ex.title.take(24), color = if (active) Color(0xFF0B0E17) else ObsidianTextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 14.dp)) {
+                            Text(ex.title, color = if (sel) Color(0xFF091022) else ObsidianTextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
                     }
                 }
             }
         }
 
+        // 4 Colorful Tabs
+        val tabs = listOf("रजिस्ट्रेशन", "एडमिट कार्ड", "लाइव टेस्ट", "रिजल्ट")
+        val tabColors = listOf(Color(0xFFEA580C), Color(0xFF2563EB), Color(0xFF059669), Color(0xFF9333EA))
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            listOf("Admit & Exam", "Merit List (${examAttempts.size})", "Solutions").forEachIndexed { idx, label ->
-                val active = subTab == idx
+            tabs.forEachIndexed { idx, label ->
+                val sel = activeTab == idx
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(if (active) ElectricCyan else ObsidianCard)
-                        .clickable { subTab = idx },
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (sel) tabColors[idx] else ObsidianCard)
+                        .border(1.dp, if (sel) Color.White.copy(alpha = 0.6f) else ObsidianBorder, RoundedCornerShape(14.dp))
+                        .clickable { activeTab = idx }
+                        .testTag("sch_tab_$idx"),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(label, color = if (active) Color(0xFF0B0E17) else ObsidianTextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text(label, color = if (sel) Color.White else ObsidianTextSecondary, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
                 }
             }
         }
 
-        val exam = activeExam!!
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            when (subTab) {
-                0 -> {
-                    item {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(20.dp))
-                                .background(Brush.linearGradient(listOf(Color(0xFF1A254B), Color(0xFF28193A))))
-                                .border(1.dp, SaffronGold.copy(alpha = 0.5f), RoundedCornerShape(20.dp))
-                                .padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(exam.title, color = SaffronGold, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
-                            Text("Date: ${exam.examDateLabel.ifBlank { "To be announced" }} • ${exam.durationMinutes} min • ${exam.totalMarks} marks", color = ObsidianTextPrimary, fontSize = 12.sp)
-                            if (exam.slabsText.isNotBlank()) Text(exam.slabsText, color = EmeraldNeon, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                            if (exam.syllabus.isNotBlank()) Text("Syllabus: ${exam.syllabus}", color = ObsidianTextSecondary, fontSize = 12.sp)
-                        }
+        when (activeTab) {
+            0 -> RegistrationTab(
+                exam = activeExam,
+                myReg = myReg,
+                nowMs = nowMs,
+                defaultName = defaultName,
+                defaultDistrict = defaultDistrict,
+                defaultMobile = defaultMobile,
+                busy = busy,
+                onSubmit = { name, father, dob, dist, cat, med, mob, photo, payShot ->
+                    onSubmitRegistration(activeExam.id, name, father, dob, dist, cat, med, mob, photo, payShot)
+                },
+                onToast = onToast
+            )
+            1 -> AdmitCardTab(
+                exam = activeExam,
+                myReg = myReg,
+                nowMs = nowMs,
+                onSharePng = { reg -> ScholarshipBitmapRenderer.shareAdmitCardPng(context, activeExam, reg) },
+                onToast = onToast
+            )
+            2 -> LiveTestGateTab(
+                exam = activeExam,
+                myReg = myReg,
+                myAttempt = myAttempt,
+                nowMs = nowMs,
+                onStartTest = { runningExam = activeExam },
+                onToast = onToast
+            )
+            else -> ResultTab(
+                exam = activeExam,
+                currentUid = currentUid,
+                myReg = myReg,
+                myAttempt = myAttempt,
+                examAttempts = examAttempts,
+                rankMap = rankMap,
+                batches = batches,
+                nowMs = nowMs,
+                busy = busy,
+                onClaimFreeCourses = { att, ids ->
+                    onClaimFreeCourses(att.id, ids) {
+                        ids.forEach { id -> onEnrollBatchById(id) }
                     }
-
-                    if (myReg == null) {
-                        item {
-                            ScholarshipRegistrationForm(
-                                defaultName = defaultName,
-                                defaultDistrict = defaultDistrict,
-                                busy = busy,
-                                onSubmit = { full, father, dist, cat, med, phone, photo ->
-                                    onSubmitRegistration(exam.id, full, father, dist, cat, med, phone, photo)
-                                },
-                                onToast = onToast
-                            )
-                        }
-                    } else if (myReg.status == "PENDING") {
-                        item {
-                            Column(
-                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(ObsidianCard).border(1.dp, SaffronGold.copy(alpha = 0.5f), RoundedCornerShape(18.dp)).padding(20.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(Icons.Default.HourglassTop, contentDescription = null, tint = SaffronGold, modifier = Modifier.size(40.dp))
-                                Text("Application Pending Admin Approval", color = SaffronGold, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                                Text("Name: ${myReg.fullName} • S/o ${myReg.fatherName}\nDistrict: ${myReg.district} • ${myReg.category} • ${myReg.medium}", color = ObsidianTextSecondary, fontSize = 13.sp)
-                                Text("Once Admin verifies your form, your official Roll Number & QR Admit Card will unlock automatically here.", color = ObsidianTextPrimary, fontSize = 12.sp)
-                            }
-                        }
-                    } else if (myReg.status == "REJECTED") {
-                        item {
-                            Column(
-                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(RoseAlert.copy(alpha = 0.14f)).border(1.dp, RoseAlert, RoundedCornerShape(18.dp)).padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text("Application Rejected", color = RoseAlert, fontWeight = FontWeight.Bold)
-                                Text(myReg.adminNote.ifBlank { "Please contact coaching support for details." }, color = ObsidianTextPrimary, fontSize = 13.sp)
-                            }
-                        }
-                    } else {
-                        // APPROVED — Show official Admit Card + Exam launch / Result
-                        item {
-                            AdmitCardView(
-                                exam = exam,
-                                reg = myReg,
-                                onSharePng = { ScholarshipBitmapRenderer.shareAdmitCardPng(context, exam, myReg) }
-                            )
-                        }
-                        item {
-                            if (myAttempt != null) {
-                                val rankPos = (examAttempts.indexOfFirst { it.studentUid == currentUid } + 1).coerceAtLeast(1)
-                                Column(
-                                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(EmeraldNeon.copy(alpha = 0.12f)).border(1.dp, EmeraldNeon, RoundedCornerShape(18.dp)).padding(16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Text("Exam Submitted • Rank #$rankPos", color = EmeraldNeon, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
-                                    Text("Score: ${myAttempt.score}/${myAttempt.totalMarks} (${myAttempt.accuracyPct}%) • ${myAttempt.waiverLabel}", color = ObsidianTextPrimary, fontSize = 13.sp)
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Button(
-                                            onClick = { ScholarshipBitmapRenderer.shareRankCardPng(context, exam.title, myAttempt, rankPos) },
-                                            colors = ButtonDefaults.buttonColors(containerColor = SaffronGold, contentColor = Color(0xFF0B0E17)),
-                                            modifier = Modifier.weight(1f).height(48.dp)
-                                        ) { Text("Rank Card PNG", fontWeight = FontWeight.Bold) }
-                                        OutlinedButton(
-                                            onClick = onOpenFeesScreen,
-                                            modifier = Modifier.weight(1f).height(48.dp)
-                                        ) { Text("Claim Waiver") }
-                                    }
-                                }
-                            } else if (exam.examOpen && exam.questions().isNotEmpty()) {
-                                Button(
-                                    onClick = { runningExam = exam },
-                                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldNeon, contentColor = Color(0xFF0B0E17)),
-                                    modifier = Modifier.fillMaxWidth().height(52.dp).testTag("scholarship_start_exam")
-                                ) {
-                                    Icon(Icons.Default.PlayArrow, contentDescription = null)
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Start Exam (Roll ${myReg.rollNumber})", fontWeight = FontWeight.ExtraBold)
-                                }
-                            } else {
-                                Box(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(ObsidianCard).padding(14.dp)) {
-                                    Text(
-                                        if (exam.questions().isEmpty()) "Admin is finalizing the question paper. Your Admit Card is ready!"
-                                        else "Exam is locked until Admin opens the scheduled exam window.",
-                                        color = ObsidianTextSecondary,
-                                        fontSize = 12.sp
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-                1 -> {
-                    if (examAttempts.isEmpty()) {
-                        item {
-                            Text("Merit list will appear here once candidates submit their exams.", color = ObsidianTextSecondary)
-                        }
-                    } else {
-                        itemsIndexed(examAttempts, key = { _, a -> a.id }) { idx, a ->
-                            val isMe = a.studentUid == currentUid
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(if (isMe) SaffronGold.copy(alpha = 0.14f) else ObsidianCard)
-                                    .border(1.dp, if (isMe) SaffronGold else ObsidianBorder, RoundedCornerShape(14.dp))
-                                    .padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("#${idx + 1}", color = if (idx < 3) SaffronGold else ObsidianTextSecondary, fontWeight = FontWeight.ExtraBold, modifier = Modifier.width(36.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(a.displayName + if (isMe) " (You)" else "", color = ObsidianTextPrimary, fontWeight = FontWeight.Bold)
-                                    Text("${a.rollNumber} • ${a.district.ifBlank { "Rajasthan" }} • ${a.waiverLabel}", color = ObsidianTextSecondary, fontSize = 11.sp)
-                                }
-                                Text("${a.score}/${a.totalMarks}", color = EmeraldNeon, fontWeight = FontWeight.ExtraBold)
-                            }
-                        }
-                    }
-                }
-                else -> {
-                    if (exam.answerKeyPdfUrl.isNotBlank()) {
-                        item {
-                            Button(
-                                onClick = { onOpenPdf("${exam.title} Answer Key", exam.answerKeyPdfUrl) },
-                                colors = ButtonDefaults.buttonColors(containerColor = SaffronGold, contentColor = Color(0xFF0B0E17)),
-                                modifier = Modifier.fillMaxWidth().height(48.dp)
-                            ) {
-                                Icon(Icons.Default.Description, contentDescription = null)
-                                Spacer(Modifier.width(6.dp))
-                                Text("Open Official Answer Key PDF", fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-                    if (myAttempt == null && exam.answerKeyPdfUrl.isBlank()) {
-                        item {
-                            Text("Detailed solutions unlock after you submit the exam or when Admin publishes the Answer Key PDF.", color = ObsidianTextSecondary)
-                        }
-                    } else {
-                        itemsIndexed(exam.questions()) { idx, q ->
-                            Column(
-                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(ObsidianCard).border(1.dp, ObsidianBorder, RoundedCornerShape(14.dp)).padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Text("Q${idx + 1}. ${q.text}", color = ObsidianTextPrimary, fontWeight = FontWeight.SemiBold)
-                                Text("Ans: ${('A' + q.correctIndex)}. ${q.options.getOrElse(q.correctIndex) { "" }}", color = EmeraldNeon, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                if (q.explanation.isNotBlank()) Text(q.explanation, color = ObsidianTextSecondary, fontSize = 12.sp)
-                            }
-                        }
-                    }
-                }
-            }
+                },
+                onToast = onToast
+            )
         }
     }
 }
 
 @Composable
-private fun ScholarshipRegistrationForm(
+private fun RegistrationTab(
+    exam: ScholarshipExam,
+    myReg: ScholarshipRegistration?,
+    nowMs: Long,
     defaultName: String,
     defaultDistrict: String,
+    defaultMobile: String,
     busy: Boolean,
-    onSubmit: (String, String, String, String, String, String, String) -> Unit,
+    onSubmit: (String, String, String, String, String, String, String, String, String) -> Unit,
     onToast: (String) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val isOpen = exam.isRegistrationOpen(nowMs)
+
     var fullName by remember { mutableStateOf(defaultName) }
     var fatherName by remember { mutableStateOf("") }
+    var dob by remember { mutableStateOf("") }
     var district by remember { mutableStateOf(defaultDistrict) }
     var category by remember { mutableStateOf("GEN") }
     var medium by remember { mutableStateOf("Hindi") }
-    var mobile by remember { mutableStateOf("") }
-    var photoDataUrl by remember { mutableStateOf("") }
+    var mobile by remember { mutableStateOf(defaultMobile) }
+    var photoUrl by remember { mutableStateOf("") }
+    var paymentShotUrl by remember { mutableStateOf("") }
 
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) {
-            scope.launch {
-                val compressed = WebPortalExporter.compressUriToDataUrl(context, uri)
-                if (compressed != null) {
-                    photoDataUrl = compressed
-                    onToast("Passport photo attached!")
-                } else onToast("Could not read selected image")
-            }
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) scope.launch {
+            photoUrl = WebPortalExporter.compressImageToDataUrl(context, uri, 260, 72)
+            onToast("Student photo attached!")
+        }
+    }
+    val payPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) scope.launch {
+            paymentShotUrl = WebPortalExporter.compressImageToDataUrl(context, uri, 360, 68)
+            onToast("Payment screenshot attached!")
         }
     }
 
-    Column(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(ObsidianCard).border(1.dp, ObsidianBorder, RoundedCornerShape(18.dp)).padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Text("Scholarship Registration Form", color = SaffronGold, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-        Text("Mobile number stays strictly private (Admin verification call only).", color = ObsidianTextSecondary, fontSize = 11.sp)
-
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            val previewBmp = remember(photoDataUrl) { WebPortalExporter.decodeDataUrlBitmap(photoDataUrl) }
-            Box(
-                modifier = Modifier
-                    .size(72.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xFF0F172A))
-                    .border(1.dp, SaffronGold.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
-                    .clickable { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                contentAlignment = Alignment.Center
+    LazyColumn(contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Schedule Info Belt
+        item {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = ObsidianCard,
+                border = BorderStroke(1.dp, if (isOpen) EmeraldNeon else RoseAlert)
             ) {
-                if (previewBmp != null) {
-                    Image(bitmap = previewBmp.asImageBitmap(), contentDescription = "Applicant photo", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                } else {
-                    Icon(Icons.Default.AddAPhoto, contentDescription = "Pick photo", tint = SaffronGold)
+                Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        if (isOpen) "✅ रजिस्ट्रेशन खुला है (OPEN)" else "🔒 रजिस्ट्रेशन समय बंद है",
+                        color = if (isOpen) EmeraldNeon else RoseAlert,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 13.sp
+                    )
+                    Text("प्रारंभ: ${formatMillis(exam.regStartMillis)}", color = ObsidianTextSecondary, fontSize = 11.sp)
+                    Text("अंतिम तिथि: ${formatMillis(exam.regEndMillis)}", color = ObsidianTextSecondary, fontSize = 11.sp)
+                    Text(
+                        if (exam.feeMode == "PAID") "आवेदन शुल्क: ₹${exam.feeAmount} (UPI QR + Screenshot)" else "आवेदन शुल्क: FREE (₹0)",
+                        color = SaffronGold,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp
+                    )
                 }
             }
-            OutlinedButton(
-                onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                modifier = Modifier.height(48.dp)
-            ) { Text(if (photoDataUrl.isBlank()) "Select Photo from Gallery" else "Change Photo") }
         }
 
-        OutlinedTextField(value = fullName, onValueChange = { fullName = it }, label = { Text("Full Name *") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("sch_name_input"))
-        OutlinedTextField(value = fatherName, onValueChange = { fatherName = it }, label = { Text("Father's Name *") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("sch_father_input"))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(value = district, onValueChange = { district = it }, label = { Text("District") }, singleLine = true, modifier = Modifier.weight(1f))
-            OutlinedTextField(value = mobile, onValueChange = { mobile = it.filter { ch -> ch.isDigit() || ch == '+' }.take(14) }, label = { Text("Mobile (Private) *") }, singleLine = true, modifier = Modifier.weight(1f).testTag("sch_mobile_input"))
-        }
-
-        Text("Category", color = ObsidianTextSecondary, fontSize = 11.sp)
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(listOf("GEN", "OBC", "MBC", "EWS", "SC", "ST")) { c ->
-                val active = category == c
-                Box(
-                    modifier = Modifier.height(48.dp).clip(RoundedCornerShape(10.dp)).background(if (active) ElectricCyan else Color(0xFF0F172A)).clickable { category = c }.padding(horizontal = 14.dp),
-                    contentAlignment = Alignment.Center
-                ) { Text(c, color = if (active) Color(0xFF0B0E17) else ObsidianTextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp) }
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Hindi", "English").forEach { m ->
-                val active = medium == m
-                Box(
-                    modifier = Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(10.dp)).background(if (active) SaffronGold else Color(0xFF0F172A)).clickable { medium = m },
-                    contentAlignment = Alignment.Center
-                ) { Text("$m Medium", color = if (active) Color(0xFF0B0E17) else ObsidianTextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp) }
-            }
-        }
-        Button(
-            onClick = {
-                if (fullName.isBlank() || fatherName.isBlank() || mobile.length < 8) {
-                    onToast("Fill name, father's name, and valid mobile number.")
-                    return@Button
+        // If already registered, show status + Auto Numbers
+        if (myReg != null) {
+            item {
+                val statusColor = when (myReg.status) {
+                    "APPROVED" -> EmeraldNeon
+                    "REJECTED" -> RoseAlert
+                    else -> SaffronGold
                 }
-                onSubmit(fullName, fatherName, district, category, medium, mobile, photoDataUrl)
-            },
-            enabled = !busy,
-            colors = ButtonDefaults.buttonColors(containerColor = SaffronGold, contentColor = Color(0xFF0B0E17)),
-            modifier = Modifier.fillMaxWidth().height(50.dp).testTag("sch_submit_form")
-        ) { Text(if (busy) "Submitting..." else "Submit Form for Admit Card", fontWeight = FontWeight.ExtraBold) }
-    }
-}
-
-@Composable
-private fun AdmitCardView(
-    exam: ScholarshipExam,
-    reg: ScholarshipRegistration,
-    onSharePng: () -> Unit
-) {
-    val photoBmp = remember(reg.photoDataUrl) { WebPortalExporter.decodeDataUrlBitmap(reg.photoDataUrl) }
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
-            .background(Brush.linearGradient(listOf(Color(0xFF1A254B), Color(0xFF0E152B))))
-            .border(1.5.dp, EmeraldNeon.copy(alpha = 0.7f), RoundedCornerShape(22.dp))
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Column {
-                Text("OFFICIAL ADMIT CARD", color = EmeraldNeon, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
-                Text("Roll No: ${reg.rollNumber}", color = SaffronGold, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
-            }
-            Icon(Icons.Default.CheckCircle, contentDescription = "Verified", tint = EmeraldNeon, modifier = Modifier.size(30.dp))
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier.size(76.dp, 92.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF0F172A)).border(1.dp, SaffronGold, RoundedCornerShape(12.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                if (photoBmp != null) {
-                    Image(bitmap = photoBmp.asImageBitmap(), contentDescription = "Candidate photo", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                } else Text("PHOTO", color = ObsidianTextSecondary, fontSize = 11.sp)
-            }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(reg.fullName, color = ObsidianTextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                Text("S/o ${reg.fatherName}", color = ObsidianTextSecondary, fontSize = 12.sp)
-                Text("${reg.district.ifBlank { "Rajasthan" }} • ${reg.category} • ${reg.medium}", color = ElectricCyan, fontSize = 12.sp)
-                if (reg.examSeatNote.isNotBlank()) Text("Seat/Batch: ${reg.examSeatNote}", color = SaffronGold, fontSize = 11.sp)
-            }
-            Canvas(modifier = Modifier.size(64.dp).clip(RoundedCornerShape(8.dp)).background(Color.White).padding(5.dp)) {
-                val grid = 9; val cell = size.width / grid
-                val seed = abs("${reg.rollNumber}-${exam.id}".hashCode())
-                for (r in 0 until grid) for (c in 0 until grid) {
-                    val corner = (r < 2 && c < 2) || (r < 2 && c >= grid - 2) || (r >= grid - 2 && c < 2)
-                    if (corner || ((seed + r * 19 + c * 13) % 2 == 0)) {
-                        drawRect(Color(0xFF0B0E17), Offset(c * cell, r * cell), Size(cell - 1f, cell - 1f))
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = ObsidianCard,
+                    border = BorderStroke(1.4.dp, statusColor)
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("आवेदन स्थिति: ${myReg.status}", color = statusColor, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+                        Text("नाम: ${myReg.fullName} • पिता: ${myReg.fatherName}", color = ObsidianTextPrimary, fontSize = 13.sp)
+                        Text("DOB: ${myReg.dob} • कैटेगरी: ${myReg.category} • जिला: ${myReg.district}", color = ObsidianTextSecondary, fontSize = 12.sp)
+                        if (myReg.status == "APPROVED") {
+                            Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFF064E3B)) {
+                                Column(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text("Application No.: ${myReg.applicationNumber}", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
+                                    Text("Roll No.: ${myReg.rollNumber}", color = WarmGold, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
+                                    Text("Seat No.: ${myReg.seatNumber}", color = ElectricCyan, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
+                                }
+                            }
+                        } else if (myReg.status == "PENDING") {
+                            Text("एडमिन अप्रूवल के बाद आपका Application No., Roll No. और Seat No. स्वतः बन जाएगा।", color = ObsidianTextSecondary, fontSize = 11.5.sp)
+                        } else if (myReg.adminNote.isNotBlank()) {
+                            Text("कारण: ${myReg.adminNote}", color = RoseAlert, fontSize = 12.sp)
+                        }
                     }
                 }
             }
         }
-        Button(
-            onClick = onSharePng,
-            colors = ButtonDefaults.buttonColors(containerColor = SaffronGold, contentColor = Color(0xFF0B0E17)),
-            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("admit_share_png")
-        ) {
-            Icon(Icons.Default.Share, contentDescription = "Share Admit Card")
-            Spacer(Modifier.width(6.dp))
-            Text("Share Official Admit Card PNG", fontWeight = FontWeight.Bold)
+
+        if (isOpen && (myReg == null || myReg.status == "REJECTED")) {
+            item {
+                Column(
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(ObsidianCard)
+                        .border(1.dp, ObsidianBorder, RoundedCornerShape(18.dp)).padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("नया स्कॉलरशिप आवेदन फॉर्म", color = SaffronGold, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+                    OutlinedTextField(value = fullName, onValueChange = { fullName = it }, label = { Text("छात्र का पूरा नाम *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = fatherName, onValueChange = { fatherName = it }, label = { Text("पिता का नाम *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = dob, onValueChange = { dob = it }, label = { Text("जन्मतिथि (DOB: YYYY-MM-DD) *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = district, onValueChange = { district = it }, label = { Text("जिला") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = mobile, onValueChange = { mobile = it }, label = { Text("प्राइवेट मोबाइल नंबर (केवल एडमिन हेतु) *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+
+                    Text("कैटेगरी चुनें:", color = ObsidianTextSecondary, fontSize = 12.sp)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(SCHOLARSHIP_CATEGORIES) { c ->
+                            val sel = category == c
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = if (sel) SaffronGold else ObsidianSurface,
+                                modifier = Modifier.heightIn(min = 48.dp).clickable { category = c }
+                            ) {
+                                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp)) {
+                                    Text(c, color = if (sel) Color(0xFF091022) else ObsidianTextPrimary, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                }
+                            }
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("Hindi", "English").forEach { m ->
+                            val sel = medium == m
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = if (sel) ElectricCyan else ObsidianSurface,
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp).clickable { medium = m }
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(m, color = if (sel) Color(0xFF091022) else ObsidianTextPrimary, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                    ) {
+                        Icon(Icons.Filled.AddAPhoto, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (photoUrl.isBlank()) "छात्र फोटो चुनें (गैलरी)" else "✅ फोटो जुड़ गई (बदलें)")
+                    }
+
+                    // Fee Payment Section (Free OR Paid ₹50 UPI QR + Screenshot)
+                    if (exam.feeMode == "PAID") {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = Color(0xFF1A254B),
+                            border = BorderStroke(1.dp, SaffronGold)
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text("आवेदन शुल्क: ₹${exam.feeAmount}", color = SaffronGold, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+                                val qrBmp = remember(exam.upiQrDataUrl) { WebPortalExporter.decodeDataUrlBitmap(exam.upiQrDataUrl) }
+                                if (qrBmp != null) {
+                                    Image(
+                                        bitmap = qrBmp.asImageBitmap(),
+                                        contentDescription = "UPI QR Code",
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier.size(160.dp).clip(RoundedCornerShape(12.dp)).background(Color.White).padding(6.dp)
+                                    )
+                                }
+                                if (exam.upiId.isNotBlank()) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text("UPI: ${exam.upiId}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                                        IconButton(onClick = {
+                                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                            cm.setPrimaryClip(ClipData.newPlainText("UPI ID", exam.upiId))
+                                            onToast("UPI ID copied!")
+                                        }) {
+                                            Icon(Icons.Filled.ContentCopy, contentDescription = "Copy UPI", tint = ElectricCyan, modifier = Modifier.size(18.dp))
+                                        }
+                                    }
+                                }
+                                OutlinedButton(
+                                    onClick = { payPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                                ) {
+                                    Icon(Icons.Filled.UploadFile, contentDescription = null)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(if (paymentShotUrl.isBlank()) "पेमेंट स्क्रीनशॉट अपलोड करें *" else "✅ स्क्रीनशॉट जुड़ गया")
+                                }
+                            }
+                        }
+                    } else {
+                        Surface(shape = RoundedCornerShape(12.dp), color = EmeraldNeon.copy(alpha = 0.16f)) {
+                            Text("यह स्कॉलरशिप परीक्षा बिल्कुल FREE (₹0) है!", color = EmeraldNeon, fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth().padding(10.dp))
+                        }
+                    }
+
+                    Button(
+                        onClick = {
+                            if (exam.feeMode == "PAID" && paymentShotUrl.isBlank()) {
+                                onToast("कृपया पेमेंट का स्क्रीनशॉट अपलोड करें।")
+                                return@Button
+                            }
+                            onSubmit(fullName, fatherName, dob, district, category, medium, mobile, photoUrl, paymentShotUrl)
+                        },
+                        enabled = !busy,
+                        colors = ButtonDefaults.buttonColors(containerColor = SaffronGold),
+                        modifier = Modifier.fillMaxWidth().height(52.dp).testTag("sch_submit_reg_btn")
+                    ) {
+                        Text(if (busy) "सबमिट हो रहा है..." else "फॉर्म सबमिट करें", color = Color(0xFF091022), fontWeight = FontWeight.ExtraBold)
+                    }
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun ScholarshipTimedRunner(
+private fun AdmitCardTab(
+    exam: ScholarshipExam,
+    myReg: ScholarshipRegistration?,
+    nowMs: Long,
+    onSharePng: (ScholarshipRegistration) -> Unit,
+    onToast: (String) -> Unit
+) {
+    val released = exam.isAdmitCardReleased(nowMs)
+    var appInput by remember(myReg?.applicationNumber) { mutableStateOf(myReg?.applicationNumber.orEmpty()) }
+    var dobInput by remember(myReg?.dob) { mutableStateOf(myReg?.dob.orEmpty()) }
+    var verified by remember { mutableStateOf(false) }
+
+    LazyColumn(contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (!released) {
+            item {
+                Surface(shape = RoundedCornerShape(18.dp), color = ObsidianCard, border = BorderStroke(1.dp, SaffronGold)) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("⏳ एडमिट कार्ड अभी जारी नहीं हुआ है", color = SaffronGold, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+                        Text("जारी होने का समय: ${formatMillis(exam.admitCardReleaseMillis)}", color = ObsidianTextSecondary, fontSize = 12.5.sp)
+                    }
+                }
+            }
+            return@LazyColumn
+        }
+
+        if (myReg == null || myReg.status != "APPROVED") {
+            item {
+                Surface(shape = RoundedCornerShape(18.dp), color = ObsidianCard, border = BorderStroke(1.dp, RoseAlert)) {
+                    Text(
+                        "एडमिट कार्ड केवल एडमिन द्वारा अप्रूव्ड छात्रों के लिए उपलब्ध है। कृपया रजिस्ट्रेशन टैब में अपना स्टेटस देखें।",
+                        color = ObsidianTextPrimary,
+                        modifier = Modifier.padding(16.dp)
+                    )
+                }
+            }
+            return@LazyColumn
+        }
+
+        item {
+            Column(
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(ObsidianCard)
+                    .border(1.dp, ObsidianBorder, RoundedCornerShape(18.dp)).padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("एडमिट कार्ड डाउनलोड करें", color = ElectricCyan, fontWeight = FontWeight.ExtraBold)
+                OutlinedTextField(value = appInput, onValueChange = { appInput = it }, label = { Text("Application Number") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = dobInput, onValueChange = { dobInput = it }, label = { Text("जन्मतिथि (DOB: YYYY-MM-DD)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Button(
+                    onClick = {
+                        if (appInput.trim().equals(myReg.applicationNumber, ignoreCase = true) &&
+                            dobInput.trim().equals(myReg.dob, ignoreCase = true)
+                        ) {
+                            verified = true
+                        } else {
+                            onToast("Application Number या DOB मेल नहीं खा रहा।")
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                ) { Text("एडमिट कार्ड देखें") }
+            }
+        }
+
+        if (verified) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = Color(0xFF132245),
+                    border = BorderStroke(1.5.dp, SaffronGold)
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("OFFICIAL ADMIT CARD", color = SaffronGold, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+                        Text("Application No.: ${myReg.applicationNumber}", color = Color.White, fontWeight = FontWeight.Bold)
+                        Text("Roll No.: ${myReg.rollNumber}  •  Seat No.: ${myReg.seatNumber}", color = ElectricCyan, fontWeight = FontWeight.Bold)
+                        Text("नाम: ${myReg.fullName} • पिता: ${myReg.fatherName}", color = ObsidianTextPrimary)
+                        Text("DOB: ${myReg.dob} • कैटेगरी: ${myReg.category} • माध्यम: ${myReg.medium}", color = ObsidianTextSecondary, fontSize = 12.sp)
+                        Text("परीक्षा समय: ${formatMillis(exam.examStartMillis)} से ${formatMillis(exam.examEndMillis)}", color = WarmGold, fontSize = 12.sp)
+                        Spacer(Modifier.height(6.dp))
+                        Button(
+                            onClick = { onSharePng(myReg) },
+                            colors = ButtonDefaults.buttonColors(containerColor = SaffronGold),
+                            modifier = Modifier.fillMaxWidth().height(48.dp)
+                        ) {
+                            Icon(Icons.Filled.Share, contentDescription = null, tint = Color(0xFF091022))
+                            Spacer(Modifier.width(6.dp))
+                            Text("एडमिट कार्ड PNG डाउनलोड / शेयर", color = Color(0xFF091022), fontWeight = FontWeight.ExtraBold)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiveTestGateTab(
+    exam: ScholarshipExam,
+    myReg: ScholarshipRegistration?,
+    myAttempt: ScholarshipAttempt?,
+    nowMs: Long,
+    onStartTest: () -> Unit,
+    onToast: (String) -> Unit
+) {
+    val open = exam.isExamWindowOpen(nowMs)
+    val allowedSec = exam.allowedDurationSeconds(nowMs)
+    var appNo by remember { mutableStateOf("") }
+    var rollNo by remember { mutableStateOf("") }
+    var seatNo by remember { mutableStateOf("") }
+
+    LazyColumn(contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (myAttempt != null) {
+            item {
+                Surface(shape = RoundedCornerShape(18.dp), color = ObsidianCard, border = BorderStroke(1.dp, EmeraldNeon)) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("✅ आप यह टेस्ट सबमिट कर चुके हैं", color = EmeraldNeon, fontWeight = FontWeight.ExtraBold)
+                        Text("रिजल्ट टैब में घोषित तारीख पर अपना रैंक और कट-ऑफ देखें।", color = ObsidianTextSecondary, fontSize = 12.sp)
+                    }
+                }
+            }
+            return@LazyColumn
+        }
+        item {
+            Surface(shape = RoundedCornerShape(18.dp), color = ObsidianCard, border = BorderStroke(1.dp, if (open) EmeraldNeon else RoseAlert)) {
+                Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        if (open) "🟢 परीक्षा लाइव है! (बचा हुआ समय: ${allowedSec / 60} मिनट)" else "🔒 परीक्षा समय बंद है",
+                        color = if (open) EmeraldNeon else RoseAlert,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Text("प्रारंभ: ${formatMillis(exam.examStartMillis)}", color = ObsidianTextSecondary, fontSize = 11.5.sp)
+                    Text("समाप्ति (Hard Stop): ${formatMillis(exam.examEndMillis)}", color = ObsidianTextSecondary, fontSize = 11.5.sp)
+                    Text("पेपर अवधि: ${exam.durationMinutes} मिनट (यदि कम समय शेष है तो उतना ही समय मिलेगा)", color = WarmGold, fontSize = 11.sp)
+                }
+            }
+        }
+        if (open && myReg?.status == "APPROVED") {
+            item {
+                Column(
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(ObsidianCard)
+                        .border(1.dp, ObsidianBorder, RoundedCornerShape(18.dp)).padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("टेस्ट शुरू करने हेतु एडमिट कार्ड जानकारी डालें", color = SaffronGold, fontWeight = FontWeight.Bold)
+                    OutlinedTextField(value = appNo, onValueChange = { appNo = it }, label = { Text("Application Number") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = rollNo, onValueChange = { rollNo = it }, label = { Text("Roll Number") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = seatNo, onValueChange = { seatNo = it }, label = { Text("Seat Number") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Button(
+                        onClick = {
+                            if (exam.questions().isEmpty()) {
+                                onToast("अभी प्रश्न पत्र अपलोड नहीं हुआ है।")
+                            } else if (allowedSec <= 0) {
+                                onToast("परीक्षा समय समाप्त हो चुका है।")
+                            } else if (
+                                appNo.trim().equals(myReg.applicationNumber, true) &&
+                                rollNo.trim().equals(myReg.rollNumber, true) &&
+                                seatNo.trim().equals(myReg.seatNumber, true)
+                            ) {
+                                onStartTest()
+                            } else {
+                                onToast("Application No., Roll No., या Seat No. गलत है।")
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldNeon),
+                        modifier = Modifier.fillMaxWidth().height(50.dp)
+                    ) {
+                        Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color(0xFF091022))
+                        Text("टेस्ट शुरू करें", color = Color(0xFF091022), fontWeight = FontWeight.ExtraBold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScholarshipHardStopTestRunner(
     exam: ScholarshipExam,
     reg: ScholarshipRegistration,
     onFinish: (ScholarshipAttempt) -> Unit,
@@ -539,78 +672,221 @@ private fun ScholarshipTimedRunner(
 ) {
     val questions = remember(exam.questionsJson) { exam.questions() }
     val answers = remember { mutableStateMapOf<Int, Int>() }
-    var currentIdx by remember { mutableIntStateOf(0) }
-    var secondsLeft by remember { mutableIntStateOf(exam.durationMinutes.coerceIn(5, 300) * 60) }
+    var remainingSec by remember { mutableIntStateOf(exam.allowedDurationSeconds().coerceAtLeast(10)) }
+    var submitted by remember { mutableStateOf(false) }
 
     fun submitNow() {
-        val correct = questions.indices.count { answers[it] == questions[it].correctIndex }
-        val pct = if (questions.isEmpty()) 0 else (correct * 100) / questions.size
-        val score = if (questions.isEmpty()) 0 else (correct * exam.totalMarks) / questions.size
-        val (waiver, hint) = when {
-            pct >= 85 -> "100% Scholarship Eligible" to "TOP100"
-            pct >= 70 -> "50% Fee Waiver Eligible" to "SCHOLAR50"
-            pct >= 50 -> "25% Fee Waiver Eligible" to "SCHOLAR25"
-            else -> "Merit Participant" to ""
-        }
+        if (submitted) return
+        submitted = true
+        val correct = questions.indices.count { i -> answers[i] == questions[i].correctIndex }
+        val total = exam.totalMarks.coerceAtLeast(questions.size.coerceAtLeast(1))
+        val score = if (questions.isEmpty()) 0 else ((correct.toDouble() / questions.size) * total).toInt()
+        val acc = if (questions.isEmpty()) 0 else (correct * 100) / questions.size
         onFinish(
             ScholarshipAttempt(
                 examId = exam.id,
                 studentUid = reg.studentUid,
+                applicationNumber = reg.applicationNumber,
                 rollNumber = reg.rollNumber,
+                seatNumber = reg.seatNumber,
+                category = reg.category,
                 displayName = reg.fullName,
                 district = reg.district,
                 score = score,
-                totalMarks = exam.totalMarks,
-                accuracyPct = pct,
-                waiverLabel = waiver,
-                waiverCouponHint = hint
+                totalMarks = total,
+                accuracyPct = acc
             )
         )
     }
 
-    LaunchedEffect(secondsLeft) {
-        if (secondsLeft > 0) {
-            delay(1000L)
-            secondsLeft -= 1
-        } else submitNow()
-    }
-
-    val q = questions.getOrNull(currentIdx) ?: return
-    Column(
-        modifier = Modifier.fillMaxSize().background(ObsidianCanvas).windowInsetsPadding(WindowInsets.safeDrawing).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("Roll ${reg.rollNumber}", color = SaffronGold, fontWeight = FontWeight.Bold)
-            Text("%02d:%02d".format(secondsLeft / 60, secondsLeft % 60), color = if (secondsLeft < 60) RoseAlert else ElectricCyan, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
-        }
-        Text("Q${currentIdx + 1} / ${questions.size}", color = ObsidianTextSecondary, fontSize = 12.sp)
-        Text(q.text, color = ObsidianTextPrimary, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-        q.options.forEachIndexed { idx, opt ->
-            val picked = answers[currentIdx] == idx
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(if (picked) ElectricCyan.copy(alpha = 0.24f) else ObsidianCard)
-                    .border(1.dp, if (picked) ElectricCyan else ObsidianBorder, RoundedCornerShape(14.dp))
-                    .clickable { answers[currentIdx] = idx }
-                    .padding(14.dp)
-            ) {
-                Text("${('A' + idx)}. $opt", color = ObsidianTextPrimary)
+    LaunchedEffect(Unit) {
+        while (remainingSec > 0 && !submitted) {
+            delay(1_000L)
+            remainingSec -= 1
+            if (exam.examEndMillis > 0L && System.currentTimeMillis() >= exam.examEndMillis) {
+                remainingSec = 0
+                break
             }
         }
-        Spacer(Modifier.weight(1f))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(
-                onClick = { if (currentIdx > 0) currentIdx -= 1 else onCancel() },
-                modifier = Modifier.weight(1f).height(48.dp)
-            ) { Text(if (currentIdx > 0) "Previous" else "Exit") }
+        if (!submitted) submitNow()
+    }
+
+    Column(modifier = Modifier.fillMaxSize().background(ObsidianCanvas).windowInsetsPadding(WindowInsets.safeDrawing)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().background(Color(0xFF0F172A)).padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(exam.title, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.weight(1f))
+            Text(
+                "%02d:%02d".format(remainingSec / 60, remainingSec % 60),
+                color = if (remainingSec < 60) RoseAlert else SaffronGold,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 18.sp
+            )
+        }
+        LazyColumn(modifier = Modifier.weight(1f), contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            itemsIndexed(questions) { idx, q ->
+                Column(
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(ObsidianCard)
+                        .border(1.dp, ObsidianBorder, RoundedCornerShape(16.dp)).padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("Q${idx + 1}. ${q.text}", color = ObsidianTextPrimary, fontWeight = FontWeight.Bold)
+                    q.options.forEachIndexed { oIdx, opt ->
+                        val picked = answers[idx] == oIdx
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (picked) SaffronGold.copy(alpha = 0.22f) else ObsidianSurface,
+                            border = BorderStroke(1.dp, if (picked) SaffronGold else ObsidianBorder),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { answers[idx] = oIdx }
+                        ) {
+                            Text(
+                                "${('A' + oIdx)}. $opt",
+                                color = if (picked) WarmGold else ObsidianTextPrimary,
+                                modifier = Modifier.padding(12.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        Row(modifier = Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f).height(48.dp)) { Text("रद्द करें") }
             Button(
-                onClick = { if (currentIdx < questions.lastIndex) currentIdx += 1 else submitNow() },
-                colors = ButtonDefaults.buttonColors(containerColor = if (currentIdx == questions.lastIndex) EmeraldNeon else SaffronGold, contentColor = Color(0xFF0B0E17)),
-                modifier = Modifier.weight(1f).height(48.dp)
-            ) { Text(if (currentIdx == questions.lastIndex) "Submit Exam" else "Next", fontWeight = FontWeight.Bold) }
+                onClick = { submitNow() },
+                colors = ButtonDefaults.buttonColors(containerColor = EmeraldNeon),
+                modifier = Modifier.weight(1.4f).height(48.dp)
+            ) { Text("सबमिट करें", color = Color(0xFF091022), fontWeight = FontWeight.ExtraBold) }
+        }
+    }
+}
+
+@Composable
+private fun ResultTab(
+    exam: ScholarshipExam,
+    currentUid: String,
+    myReg: ScholarshipRegistration?,
+    myAttempt: ScholarshipAttempt?,
+    examAttempts: List<ScholarshipAttempt>,
+    rankMap: Map<String, Int>,
+    batches: List<BatchEntity>,
+    nowMs: Long,
+    busy: Boolean,
+    onClaimFreeCourses: (ScholarshipAttempt, List<String>) -> Unit,
+    onToast: (String) -> Unit
+) {
+    val released = exam.isResultReleased(nowMs)
+    val cutoffs = remember(exam.cutoffsJson) { exam.cutoffMap() }
+    val rewardIds = remember(exam.rewardBatchIdsCsv) { exam.rewardBatchIds() }
+    var rollInput by remember(myReg?.rollNumber) { mutableStateOf(myReg?.rollNumber.orEmpty()) }
+    var seatInput by remember(myReg?.seatNumber) { mutableStateOf(myReg?.seatNumber.orEmpty()) }
+    var foundAttempt by remember { mutableStateOf<ScholarshipAttempt?>(null) }
+
+    LazyColumn(contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (!released) {
+            item {
+                Surface(shape = RoundedCornerShape(18.dp), color = ObsidianCard, border = BorderStroke(1.dp, SaffronGold)) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("⏳ रिजल्ट अभी घोषित नहीं हुआ है", color = SaffronGold, fontWeight = FontWeight.ExtraBold)
+                        Text("घोषणा समय: ${formatMillis(exam.resultReleaseMillis)}", color = ObsidianTextSecondary, fontSize = 12.sp)
+                    }
+                }
+            }
+            return@LazyColumn
+        }
+
+        item {
+            Column(
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(ObsidianCard)
+                    .border(1.dp, ObsidianBorder, RoundedCornerShape(18.dp)).padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("रिजल्ट जांचें (Roll No. + Seat No.)", color = ElectricCyan, fontWeight = FontWeight.ExtraBold)
+                OutlinedTextField(value = rollInput, onValueChange = { rollInput = it }, label = { Text("Roll Number") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = seatInput, onValueChange = { seatInput = it }, label = { Text("Seat Number") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Button(
+                    onClick = {
+                        val hit = examAttempts.firstOrNull {
+                            it.rollNumber.equals(rollInput.trim(), true) &&
+                                it.seatNumber.equals(seatInput.trim(), true)
+                        } ?: myAttempt?.takeIf { rollInput.isBlank() }
+                        if (hit == null) onToast("इस Roll/Seat No. का रिजल्ट नहीं मिला।")
+                        foundAttempt = hit
+                    },
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                ) { Text("रिजल्ट देखें") }
+            }
+        }
+
+        foundAttempt?.let { att ->
+            item {
+                val rank = rankMap[att.id] ?: 1
+                val catCutoff = cutoffs[att.category]
+                val qualified = catCutoff != null && att.score >= catCutoff
+                val alreadyClaimed = att.claimedCourseIds().isNotEmpty()
+                val rewardBatches = batches.filter { b ->
+                    val cid = b.cloudId.ifBlank { b.id.toString() }
+                    cid in rewardIds || b.id.toString() in rewardIds
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = ObsidianCard,
+                    border = BorderStroke(1.6.dp, if (qualified) EmeraldNeon else RoseAlert)
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(if (qualified) "🎉 बधाई! आप चयनित (QUALIFIED) हैं" else "असफल (NOT QUALIFIED)", color = if (qualified) EmeraldNeon else RoseAlert, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+                        Text("नाम: ${att.displayName} • कैटेगरी: ${att.category}", color = ObsidianTextPrimary)
+                        Text("अंक: ${att.score} / ${att.totalMarks}   •   रैंक: #$rank", color = SaffronGold, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
+                        if (catCutoff != null) {
+                            Text("आपकी कैटेगरी (${att.category}) कट-ऑफ: $catCutoff / ${att.totalMarks}", color = ElectricCyan, fontSize = 12.5.sp)
+                        }
+                        if (qualified && rewardIds.isNotEmpty() && att.studentUid == currentUid) {
+                            Text("आपको मिलने वाले फ्री कोर्स (${rewardBatches.size.coerceAtLeast(rewardIds.size)}):", color = WarmGold, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                            rewardBatches.forEach { Text("• ${it.title}", color = ObsidianTextPrimary, fontSize = 12.sp) }
+                            Button(
+                                onClick = { onClaimFreeCourses(att, rewardIds) },
+                                enabled = !busy && !alreadyClaimed,
+                                colors = ButtonDefaults.buttonColors(containerColor = if (alreadyClaimed) EmeraldNeon else SaffronGold),
+                                modifier = Modifier.fillMaxWidth().height(50.dp)
+                            ) {
+                                Text(
+                                    if (alreadyClaimed) "✅ फ्री कोर्स क्लेम हो चुके हैं" else "सभी फ्री कोर्स क्लेम करें",
+                                    color = Color(0xFF091022),
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Public Cut-Off Table at the Bottom
+        item {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = ObsidianCard,
+                border = BorderStroke(1.dp, SaffronGold.copy(alpha = 0.5f))
+            ) {
+                Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("सभी कैटेगरी की अंतिम कट-ऑफ (Cut-Off)", color = SaffronGold, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
+                    if (cutoffs.isEmpty()) {
+                        Text("एडमिन द्वारा अभी कट-ऑफ निर्धारित नहीं की गई है।", color = ObsidianTextSecondary, fontSize = 12.sp)
+                    } else {
+                        SCHOLARSHIP_CATEGORIES.forEach { cat ->
+                            val c = cutoffs[cat]
+                            if (c != null) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(cat, color = ObsidianTextPrimary, fontWeight = FontWeight.Bold)
+                                    Text("$c / ${exam.totalMarks}", color = ElectricCyan, fontWeight = FontWeight.ExtraBold)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

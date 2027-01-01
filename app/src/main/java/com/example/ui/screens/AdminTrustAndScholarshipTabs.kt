@@ -1,52 +1,30 @@
 package com.example.ui.screens
 
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.webkit.WebView
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Call
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,42 +32,82 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import com.example.data.cloud.CommunityConfig
-import com.example.data.cloud.PyqPaper
-import com.example.data.cloud.ScholarshipExam
-import com.example.data.cloud.ScholarshipQuestion
-import com.example.data.cloud.TopperCopy
-import com.example.ui.theme.CyberViolet
-import com.example.ui.theme.ElectricCyan
-import com.example.ui.theme.EmeraldNeon
-import com.example.ui.theme.ObsidianBorder
-import com.example.ui.theme.ObsidianCard
-import com.example.ui.theme.ObsidianTextPrimary
-import com.example.ui.theme.ObsidianTextSecondary
-import com.example.ui.theme.RoseAlert
-import com.example.ui.theme.SaffronGold
+import com.example.data.cloud.*
+import com.example.data.local.BatchEntity
+import com.example.ui.theme.*
 import com.example.util.WebPortalExporter
 import com.example.viewmodel.TrustAndScholarshipController
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+
+private val adminFmtDate = SimpleDateFormat("dd MMM yy, hh:mm a", Locale.US)
+
+private fun fmtWindow(ms: Long): String = if (ms <= 0L) "Not Set (Open)" else adminFmtDate.format(Date(ms))
+
+private fun pickDateTime(context: Context, initialMs: Long, onPicked: (Long) -> Unit) {
+    val cal = Calendar.getInstance()
+    if (initialMs > 0L) cal.timeInMillis = initialMs
+    DatePickerDialog(
+        context,
+        { _, y, m, d ->
+            TimePickerDialog(
+                context,
+                { _, hr, min ->
+                    val chosen = Calendar.getInstance().apply {
+                        set(y, m, d, hr, min, 0)
+                        set(Calendar.MILLISECOND, 0)
+                    }
+                    onPicked(chosen.timeInMillis)
+                },
+                cal.get(Calendar.HOUR_OF_DAY),
+                cal.get(Calendar.MINUTE),
+                false
+            ).show()
+        },
+        cal.get(Calendar.YEAR),
+        cal.get(Calendar.MONTH),
+        cal.get(Calendar.DAY_OF_MONTH)
+    ).show()
+}
 
 @Composable
-fun AdminScholarshipDeskTab(controller: TrustAndScholarshipController?) {
+fun AdminScholarshipDeskTab(
+    controller: TrustAndScholarshipController?,
+    batches: List<BatchEntity> = emptyList()
+) {
     if (controller == null) return
     val context = LocalContext.current
     val exams by controller.exams.collectAsState()
     val regs by controller.registrations.collectAsState()
     val attempts by controller.attempts.collectAsState()
 
-    var subTab by remember { mutableIntStateOf(0) } // 0 Exams, 1 Approvals, 2 Merit
+    var subTab by remember { mutableIntStateOf(0) } // 0 Exams, 1 Approvals, 2 Cut-Off & Result
+    var editingExamId by remember { mutableStateOf("") }
     var title by remember { mutableStateOf("") }
     var dateLabel by remember { mutableStateOf("") }
-    var duration by remember { mutableStateOf("30") }
-    var totalMarks by remember { mutableStateOf("100") }
+    var duration by remember { mutableStateOf("20") }
+    var totalMarks by remember { mutableStateOf("10") }
     var syllabus by remember { mutableStateOf("") }
     var keyPdf by remember { mutableStateOf("") }
+    var regStart by remember { mutableLongStateOf(0L) }
+    var regEnd by remember { mutableLongStateOf(0L) }
+    var admitRelease by remember { mutableLongStateOf(0L) }
+    var examStart by remember { mutableLongStateOf(0L) }
+    var examEnd by remember { mutableLongStateOf(0L) }
+    var resultRelease by remember { mutableLongStateOf(0L) }
+    var feeMode by remember { mutableStateOf("FREE") }
+    var feeAmount by remember { mutableStateOf("50") }
+    var upiId by remember { mutableStateOf("") }
+    var upiQrDataUrl by remember { mutableStateOf("") }
+    var notifyAllOnSave by remember { mutableStateOf(true) }
+
     var qText by remember { mutableStateOf("") }
     var optA by remember { mutableStateOf("") }
     var optB by remember { mutableStateOf("") }
@@ -97,16 +115,69 @@ fun AdminScholarshipDeskTab(controller: TrustAndScholarshipController?) {
     var optD by remember { mutableStateOf("") }
     var correctIdx by remember { mutableIntStateOf(0) }
     var targetExamIdForQ by remember { mutableStateOf("") }
+    var previewScreenshot by remember { mutableStateOf<String?>(null) }
+
+    val qrPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            upiQrDataUrl = WebPortalExporter.encodePickedImageToDataUrl(context, uri, 360, 78)
+        }
+    }
+
+    fun loadExamIntoForm(ex: ScholarshipExam) {
+        editingExamId = ex.id
+        title = ex.title
+        dateLabel = ex.examDateLabel
+        duration = ex.durationMinutes.toString()
+        totalMarks = ex.totalMarks.toString()
+        syllabus = ex.syllabus
+        keyPdf = ex.answerKeyPdfUrl
+        regStart = ex.regStartMillis
+        regEnd = ex.regEndMillis
+        admitRelease = ex.admitCardReleaseMillis
+        examStart = ex.examStartMillis
+        examEnd = ex.examEndMillis
+        resultRelease = ex.resultReleaseMillis
+        feeMode = ex.feeMode
+        feeAmount = ex.feeAmount.toString()
+        upiId = ex.upiId
+        upiQrDataUrl = ex.upiQrDataUrl
+    }
+
+    fun clearForm() {
+        editingExamId = ""
+        title = ""
+        dateLabel = ""
+        duration = "20"
+        totalMarks = "10"
+        syllabus = ""
+        keyPdf = ""
+        regStart = 0L; regEnd = 0L; admitRelease = 0L; examStart = 0L; examEnd = 0L; resultRelease = 0L
+        feeMode = "FREE"; feeAmount = "50"; upiId = ""; upiQrDataUrl = ""
+    }
 
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("Exams (${exams.size})", "Approvals (${regs.count { it.status == "PENDING" }})", "Merit (${attempts.size})").forEachIndexed { i, lbl ->
+                val labels = listOf(
+                    "Exams (${exams.size})",
+                    "Approvals (${regs.count { it.status == "PENDING" }})",
+                    "Cut-Off (${attempts.size})"
+                )
+                labels.forEachIndexed { i, lbl ->
                     val active = subTab == i
                     Box(
-                        modifier = Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(12.dp)).background(if (active) SaffronGold else ObsidianCard).clickable { subTab = i },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (active) SaffronGold else ObsidianCard)
+                            .border(1.dp, if (active) SaffronGold else ObsidianBorder, RoundedCornerShape(12.dp))
+                            .clickable { subTab = i }
+                            .testTag("admin_sch_subtab_$i"),
                         contentAlignment = Alignment.Center
-                    ) { Text(lbl, color = if (active) Color(0xFF0B0E17) else ObsidianTextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                    ) {
+                        Text(lbl, color = if (active) Color(0xFF0B0E17) else ObsidianTextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         }
@@ -115,59 +186,139 @@ fun AdminScholarshipDeskTab(controller: TrustAndScholarshipController?) {
             0 -> {
                 item {
                     Column(
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(ObsidianCard).border(1.dp, ObsidianBorder, RoundedCornerShape(18.dp)).padding(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(ObsidianCard)
+                            .border(1.dp, ObsidianBorder, RoundedCornerShape(18.dp))
+                            .padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text("Create New Scholarship Exam", color = SaffronGold, fontWeight = FontWeight.Bold)
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text(if (editingExamId.isNotBlank()) "Edit Scholarship Exam" else "Create Scholarship Exam", color = SaffronGold, fontWeight = FontWeight.Bold)
+                            if (editingExamId.isNotBlank()) {
+                                TextButton(onClick = ::clearForm) { Text("Clear", color = RoseAlert) }
+                            }
+                        }
                         OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Exam Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        OutlinedTextField(value = dateLabel, onValueChange = { dateLabel = it }, label = { Text("Date & Time (e.g. 15 Jan, 10 AM)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = dateLabel, onValueChange = { dateLabel = it }, label = { Text("Display Date (e.g. 15 Feb, 10 AM)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedTextField(value = duration, onValueChange = { duration = it.filter(Char::isDigit) }, label = { Text("Mins") }, singleLine = true, modifier = Modifier.weight(1f))
                             OutlinedTextField(value = totalMarks, onValueChange = { totalMarks = it.filter(Char::isDigit) }, label = { Text("Marks") }, singleLine = true, modifier = Modifier.weight(1f))
                         }
                         OutlinedTextField(value = syllabus, onValueChange = { syllabus = it }, label = { Text("Syllabus summary") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                         OutlinedTextField(value = keyPdf, onValueChange = { keyPdf = it }, label = { Text("Answer Key PDF URL (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+
+                        HorizontalDivider(color = ObsidianBorder, modifier = Modifier.padding(vertical = 4.dp))
+                        Text("Schedule Time Windows (Auto Lock/Unlock)", color = ElectricCyan, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        TimeWindowRow("Reg Start", regStart, { pickDateTime(context, regStart) { regStart = it } }, { regStart = 0L })
+                        TimeWindowRow("Reg End", regEnd, { pickDateTime(context, regEnd) { regEnd = it } }, { regEnd = 0L })
+                        TimeWindowRow("Admit Card Release", admitRelease, { pickDateTime(context, admitRelease) { admitRelease = it } }, { admitRelease = 0L })
+                        TimeWindowRow("Exam Start", examStart, { pickDateTime(context, examStart) { examStart = it } }, { examStart = 0L })
+                        TimeWindowRow("Exam Hard-Stop End", examEnd, { pickDateTime(context, examEnd) { examEnd = it } }, { examEnd = 0L })
+                        TimeWindowRow("Result Release", resultRelease, { pickDateTime(context, resultRelease) { resultRelease = it } }, { resultRelease = 0L })
+
+                        HorizontalDivider(color = ObsidianBorder, modifier = Modifier.padding(vertical = 4.dp))
+                        Text("Registration Fee & UPI QR", color = EmeraldNeon, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("FREE", "PAID").forEach { mode ->
+                                val active = feeMode == mode
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(if (active) EmeraldNeon else Color(0xFF0F172A))
+                                        .clickable { feeMode = mode },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(if (mode == "FREE") "FREE Exam" else "PAID (e.g. ₹50)", color = if (active) Color(0xFF0B0E17) else ObsidianTextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                }
+                            }
+                        }
+                        if (feeMode == "PAID") {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(value = feeAmount, onValueChange = { feeAmount = it.filter(Char::isDigit) }, label = { Text("Fee ₹") }, singleLine = true, modifier = Modifier.weight(0.4f))
+                                OutlinedTextField(value = upiId, onValueChange = { upiId = it }, label = { Text("UPI ID") }, singleLine = true, modifier = Modifier.weight(0.6f))
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                OutlinedButton(
+                                    onClick = { qrPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                                    modifier = Modifier.weight(1f).height(48.dp)
+                                ) {
+                                    Icon(Icons.Default.QrCode2, null, Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(if (upiQrDataUrl.isNotBlank()) "Change QR Photo" else "Upload UPI QR Photo", fontSize = 12.sp)
+                                }
+                                val qrBmp = remember(upiQrDataUrl) { WebPortalExporter.decodeDataUrlBitmap(upiQrDataUrl) }
+                                if (qrBmp != null) {
+                                    Image(bitmap = qrBmp.asImageBitmap(), contentDescription = "UPI QR", contentScale = ContentScale.Crop, modifier = Modifier.size(52.dp).clip(RoundedCornerShape(8.dp)))
+                                }
+                            }
+                        }
+
+                        CheckLine("Send Notification to ALL students on save", notifyAllOnSave) { notifyAllOnSave = it }
+
                         Button(
                             onClick = {
                                 if (title.isNotBlank()) {
-                                    controller.saveScholarshipExam(
-                                        ScholarshipExam(
-                                            title = title,
-                                            examDateLabel = dateLabel,
-                                            durationMinutes = duration.toIntOrNull() ?: 30,
-                                            totalMarks = totalMarks.toIntOrNull() ?: 100,
-                                            syllabus = syllabus,
-                                            answerKeyPdfUrl = keyPdf,
-                                            examOpen = false,
-                                            published = true
-                                        )
+                                    val existing = exams.firstOrNull { it.id == editingExamId }
+                                    val updated = (existing ?: ScholarshipExam()).copy(
+                                        id = editingExamId,
+                                        title = title.trim(),
+                                        examDateLabel = dateLabel.trim(),
+                                        durationMinutes = duration.toIntOrNull() ?: 20,
+                                        totalMarks = totalMarks.toIntOrNull() ?: 10,
+                                        syllabus = syllabus.trim(),
+                                        answerKeyPdfUrl = keyPdf.trim(),
+                                        regStartMillis = regStart,
+                                        regEndMillis = regEnd,
+                                        admitCardReleaseMillis = admitRelease,
+                                        examStartMillis = examStart,
+                                        examEndMillis = examEnd,
+                                        resultReleaseMillis = resultRelease,
+                                        feeMode = feeMode,
+                                        feeAmount = feeAmount.toIntOrNull() ?: 50,
+                                        upiId = upiId.trim(),
+                                        upiQrDataUrl = upiQrDataUrl,
+                                        published = true
                                     )
-                                    title = ""; dateLabel = ""; syllabus = ""; keyPdf = ""
+                                    controller.saveScholarshipExam(updated, notifyAll = notifyAllOnSave)
+                                    clearForm()
                                 }
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = EmeraldNeon, contentColor = Color(0xFF0B0E17)),
-                            modifier = Modifier.fillMaxWidth().height(48.dp)
-                        ) { Text("Publish Scholarship Exam", fontWeight = FontWeight.Bold) }
+                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("admin_sch_save_btn")
+                        ) { Text(if (editingExamId.isNotBlank()) "Update Scholarship Exam" else "Save & Publish Exam", fontWeight = FontWeight.Bold) }
                     }
                 }
 
                 items(exams, key = { it.id }) { ex ->
                     Column(
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(ObsidianCard).border(1.dp, ObsidianBorder, RoundedCornerShape(16.dp)).padding(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(ObsidianCard)
+                            .border(1.dp, ObsidianBorder, RoundedCornerShape(16.dp))
+                            .padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(ex.title, color = ObsidianTextPrimary, fontWeight = FontWeight.Bold)
-                                Text("${ex.examDateLabel} • ${ex.questions().size} Qs • ${if (ex.examOpen) "EXAM OPEN" else "EXAM LOCKED"}", color = ElectricCyan, fontSize = 11.sp)
+                                Text("${ex.examDateLabel} • ${ex.questions().size} Qs • ${if (ex.feeMode == "PAID") "₹${ex.feeAmount}" else "FREE"}", color = ElectricCyan, fontSize = 11.sp)
+                                Text("Exam: ${if (ex.examOpen) "OPEN" else "SCHEDULED"} • Result: ${if (ex.resultPublished) "PUBLISHED" else "HIDDEN"}", color = if (ex.resultPublished) EmeraldNeon else WarmGold, fontSize = 10.sp)
                             }
                             Switch(checked = ex.examOpen, onCheckedChange = { controller.saveScholarshipExam(ex.copy(examOpen = it)) })
+                            IconButton(onClick = { loadExamIntoForm(ex) }) {
+                                Icon(Icons.Default.Edit, contentDescription = "Edit exam", tint = SaffronGold)
+                            }
                             IconButton(onClick = { controller.deleteScholarshipExam(ex.id) }) {
                                 Icon(Icons.Default.Delete, contentDescription = "Delete exam", tint = RoseAlert)
                             }
                         }
                         OutlinedButton(onClick = { targetExamIdForQ = ex.id }, modifier = Modifier.fillMaxWidth().height(48.dp)) {
-                            Text(if (targetExamIdForQ == ex.id) "Adding Questions Here ✓" else "Add MCQ Question to Exam")
+                            Text(if (targetExamIdForQ == ex.id) "Adding Questions Here ✓" else "Add MCQ Question (${ex.questions().size})")
                         }
                     }
                 }
@@ -177,7 +328,12 @@ fun AdminScholarshipDeskTab(controller: TrustAndScholarshipController?) {
                     if (target != null) {
                         item {
                             Column(
-                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(ObsidianCard).border(1.dp, ElectricCyan, RoundedCornerShape(18.dp)).padding(14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(ObsidianCard)
+                                    .border(1.dp, ElectricCyan, RoundedCornerShape(18.dp))
+                                    .padding(14.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text("Add MCQ to: ${target.title}", color = ElectricCyan, fontWeight = FontWeight.Bold)
@@ -211,62 +367,301 @@ fun AdminScholarshipDeskTab(controller: TrustAndScholarshipController?) {
                     }
                 }
             }
+
             1 -> {
                 if (regs.isEmpty()) item { Text("No applicant forms yet.", color = ObsidianTextSecondary) }
                 items(regs, key = { it.id }) { r ->
+                    var appNo by remember(r.id, r.applicationNumber) { mutableStateOf(r.applicationNumber) }
+                    var rollNo by remember(r.id, r.rollNumber) { mutableStateOf(r.rollNumber) }
+                    var seatNo by remember(r.id, r.seatNumber) { mutableStateOf(r.seatNumber) }
                     var seatNote by remember(r.id, r.examSeatNote) { mutableStateOf(r.examSeatNote) }
                     var adminNote by remember(r.id, r.adminNote) { mutableStateOf(r.adminNote) }
                     val bmp = remember(r.photoDataUrl) { WebPortalExporter.decodeDataUrlBitmap(r.photoDataUrl) }
+                    val payBmp = remember(r.paymentScreenshotDataUrl) { WebPortalExporter.decodeDataUrlBitmap(r.paymentScreenshotDataUrl) }
+
                     Column(
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(ObsidianCard).border(1.dp, if (r.status == "APPROVED") EmeraldNeon.copy(alpha = 0.5f) else SaffronGold.copy(alpha = 0.45f), RoundedCornerShape(16.dp)).padding(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(ObsidianCard)
+                            .border(
+                                1.dp,
+                                when (r.status) {
+                                    "APPROVED" -> EmeraldNeon.copy(alpha = 0.55f)
+                                    "REJECTED" -> RoseAlert.copy(alpha = 0.55f)
+                                    else -> SaffronGold.copy(alpha = 0.55f)
+                                },
+                                RoundedCornerShape(16.dp)
+                            )
+                            .padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                             Box(modifier = Modifier.size(56.dp, 68.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF0F172A)), contentAlignment = Alignment.Center) {
-                                if (bmp != null) Image(bitmap = bmp.asImageBitmap(), contentDescription = r.fullName, contentScale = ContentScale.Crop, modifier = Modifier.size(56.dp, 68.dp))
+                                if (bmp != null) Image(bitmap = bmp.asImageBitmap(), contentDescription = r.fullName, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                                 else Text("No Pic", color = ObsidianTextSecondary, fontSize = 10.sp)
                             }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(r.fullName, color = ObsidianTextPrimary, fontWeight = FontWeight.Bold)
-                                Text("S/o ${r.fatherName} • ${r.category} • ${r.medium}", color = ObsidianTextSecondary, fontSize = 11.sp)
-                                Text("${r.district} • ${r.status}${if (r.rollNumber.isNotBlank()) " • ${r.rollNumber}" else ""}", color = if (r.status == "APPROVED") EmeraldNeon else SaffronGold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Text("S/o ${r.fatherName} • DOB: ${r.dob.ifBlank { "-" }}", color = ObsidianTextSecondary, fontSize = 11.sp)
+                                Text("${r.category} • ${r.medium} • ${r.district}", color = ObsidianTextSecondary, fontSize = 11.sp)
+                                Text(
+                                    "${r.status}${if (r.applicationNumber.isNotBlank()) " • ${r.applicationNumber}" else ""}",
+                                    color = if (r.status == "APPROVED") EmeraldNeon else if (r.status == "REJECTED") RoseAlert else SaffronGold,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
                             }
                             IconButton(onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${r.mobileNumber}"))) } }) {
                                 Icon(Icons.Default.Call, contentDescription = "Call applicant", tint = ElectricCyan)
                             }
                         }
                         Text("Private Mobile: ${r.mobileNumber}", color = ElectricCyan, fontSize = 12.sp)
-                        OutlinedTextField(value = seatNote, onValueChange = { seatNote = it }, label = { Text("Seat / Batch Note (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+
+                        if (payBmp != null) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = ObsidianSurface,
+                                border = BorderStroke(1.dp, SaffronGold.copy(alpha = 0.5f)),
+                                modifier = Modifier.fillMaxWidth().clickable { previewScreenshot = r.paymentScreenshotDataUrl }
+                            ) {
+                                Row(modifier = Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Image(bitmap = payBmp.asImageBitmap(), contentDescription = "Payment screenshot", contentScale = ContentScale.Crop, modifier = Modifier.size(54.dp).clip(RoundedCornerShape(8.dp)))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("Payment Screenshot Attached", color = SaffronGold, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                        Text("Tap to inspect full screenshot before approval", color = ObsidianTextSecondary, fontSize = 11.sp)
+                                    }
+                                    Icon(Icons.Default.ZoomIn, contentDescription = "Zoom", tint = SaffronGold)
+                                }
+                            }
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedTextField(value = appNo, onValueChange = { appNo = it }, label = { Text("App No (auto)") }, singleLine = true, modifier = Modifier.weight(1f))
+                            OutlinedTextField(value = rollNo, onValueChange = { rollNo = it }, label = { Text("Roll (auto)") }, singleLine = true, modifier = Modifier.weight(1f))
+                            OutlinedTextField(value = seatNo, onValueChange = { seatNo = it }, label = { Text("Seat (auto)") }, singleLine = true, modifier = Modifier.weight(1f))
+                        }
+                        OutlinedTextField(value = seatNote, onValueChange = { seatNote = it }, label = { Text("Center / Shift Note (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                         OutlinedTextField(value = adminNote, onValueChange = { adminNote = it }, label = { Text("Rejection / Admin note") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(
-                                onClick = { controller.reviewRegistration(r.id, "APPROVED", r.rollNumber, seatNote, adminNote) },
+                                onClick = {
+                                    controller.reviewRegistration(
+                                        reg = r,
+                                        status = "APPROVED",
+                                        appNo = appNo,
+                                        rollNo = rollNo,
+                                        seatNo = seatNo,
+                                        examSeatNote = seatNote,
+                                        adminNote = adminNote
+                                    )
+                                },
                                 colors = ButtonDefaults.buttonColors(containerColor = EmeraldNeon, contentColor = Color(0xFF0B0E17)),
                                 modifier = Modifier.weight(1f).height(48.dp)
-                            ) { Text("Approve & Roll No", fontWeight = FontWeight.Bold, fontSize = 12.sp) }
+                            ) { Text("Approve & Notify", fontWeight = FontWeight.Bold, fontSize = 12.sp) }
                             OutlinedButton(
-                                onClick = { controller.reviewRegistration(r.id, "REJECTED", r.rollNumber, seatNote, adminNote) },
+                                onClick = {
+                                    controller.reviewRegistration(
+                                        reg = r,
+                                        status = "REJECTED",
+                                        appNo = appNo,
+                                        rollNo = rollNo,
+                                        seatNo = seatNo,
+                                        examSeatNote = seatNote,
+                                        adminNote = adminNote
+                                    )
+                                },
                                 modifier = Modifier.weight(1f).height(48.dp)
                             ) { Text("Reject", color = RoseAlert) }
                         }
                     }
                 }
             }
+
             else -> {
-                if (attempts.isEmpty()) item { Text("No exam attempts submitted yet.", color = ObsidianTextSecondary) }
-                items(attempts, key = { it.id }) { a ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(ObsidianCard).padding(12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("${a.displayName} (${a.rollNumber})", color = ObsidianTextPrimary, fontWeight = FontWeight.Bold)
-                            Text("${a.district} • ${a.waiverLabel}", color = ObsidianTextSecondary, fontSize = 11.sp)
+                item {
+                    val selectedEx = exams.firstOrNull { it.id == targetExamIdForQ } ?: exams.firstOrNull()
+                    if (selectedEx == null) {
+                        Text("Create a scholarship exam first.", color = ObsidianTextSecondary)
+                    } else {
+                        val examAttempts = attempts.filter { it.examId == selectedEx.id }
+                        val existingCutoffs = remember(selectedEx.id, selectedEx.cutoffsJson) { selectedEx.cutoffMap() }
+                        val cutoffInputs = remember(selectedEx.id) {
+                            mutableStateMapOf<String, String>().apply {
+                                SCHOLARSHIP_CATEGORIES.forEach { cat ->
+                                    put(cat, existingCutoffs[cat]?.toString().orEmpty())
+                                }
+                            }
                         }
-                        Text("${a.score}/${a.totalMarks}", color = EmeraldNeon, fontWeight = FontWeight.ExtraBold)
+                        val selectedCourseIds = remember(selectedEx.id, selectedEx.rewardBatchIdsCsv) {
+                            mutableStateListOf<String>().apply { addAll(selectedEx.rewardBatchIds()) }
+                        }
+                        var notifyPublish by remember { mutableStateOf(true) }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(exams, key = { it.id }) { ex ->
+                                    val act = ex.id == selectedEx.id
+                                    FilterChip(
+                                        selected = act,
+                                        onClick = { targetExamIdForQ = ex.id },
+                                        label = { Text(ex.title, maxLines = 1) },
+                                        modifier = Modifier.heightIn(min = 48.dp)
+                                    )
+                                }
+                            }
+
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(ObsidianCard)
+                                    .border(1.dp, SaffronGold.copy(alpha = 0.5f), RoundedCornerShape(18.dp))
+                                    .padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text("Category Cut-Off & Live Preview", color = SaffronGold, fontWeight = FontWeight.Bold)
+                                Text("Total Attempts: ${examAttempts.size} • Tie-Rank enabled (equal marks = equal rank)", color = ObsidianTextSecondary, fontSize = 11.sp)
+                                SCHOLARSHIP_CATEGORIES.forEach { cat ->
+                                    val valStr = cutoffInputs[cat].orEmpty()
+                                    val cutInt = valStr.toIntOrNull() ?: 0
+                                    val qualifiedCount = examAttempts.count {
+                                        it.category.equals(cat, ignoreCase = true) && it.score >= cutInt
+                                    }
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text(cat, color = ElectricCyan, fontWeight = FontWeight.ExtraBold, modifier = Modifier.width(44.dp))
+                                        OutlinedTextField(
+                                            value = valStr,
+                                            onValueChange = { cutoffInputs[cat] = it.filter(Char::isDigit) },
+                                            label = { Text("Min Marks") },
+                                            singleLine = true,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Text(
+                                            "${cutInt}+ अंक → $qualifiedCount छात्र",
+                                            color = EmeraldNeon,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.width(104.dp)
+                                        )
+                                    }
+                                }
+
+                                HorizontalDivider(color = ObsidianBorder, modifier = Modifier.padding(vertical = 4.dp))
+                                Text("Reward Free Courses (Select 1 or Multiple)", color = ElectricCyan, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                if (batches.isEmpty()) {
+                                    Text("No courses found in Admin Courses tab yet.", color = ObsidianTextSecondary, fontSize = 11.sp)
+                                } else {
+                                    batches.forEach { b ->
+                                        val bKey = b.cloudId.ifBlank { b.id.toString() }
+                                        val checked = bKey in selectedCourseIds
+                                        CheckLine("${b.title} (${b.targetExam})", checked) { on ->
+                                            if (on) {
+                                                if (bKey !in selectedCourseIds) selectedCourseIds.add(bKey)
+                                            } else {
+                                                selectedCourseIds.remove(bKey)
+                                            }
+                                        }
+                                    }
+                                }
+
+                                CheckLine("Broadcast Result Notification to ALL students", notifyPublish) { notifyPublish = it }
+
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            val map = SCHOLARSHIP_CATEGORIES.associateWith { cutoffInputs[it]?.toIntOrNull() ?: 0 }
+                                            controller.saveScholarshipExam(
+                                                selectedEx.copy(
+                                                    cutoffsJson = ScholarshipExam.cutoffsToJson(map),
+                                                    rewardBatchIdsCsv = selectedCourseIds.joinToString(",")
+                                                ),
+                                                notifyAll = false
+                                            )
+                                        },
+                                        modifier = Modifier.weight(1f).height(48.dp)
+                                    ) { Text("Save Draft", fontSize = 12.sp) }
+                                    Button(
+                                        onClick = {
+                                            val map = SCHOLARSHIP_CATEGORIES.associateWith { cutoffInputs[it]?.toIntOrNull() ?: 0 }
+                                            controller.saveScholarshipExam(
+                                                selectedEx.copy(
+                                                    cutoffsJson = ScholarshipExam.cutoffsToJson(map),
+                                                    rewardBatchIdsCsv = selectedCourseIds.joinToString(","),
+                                                    resultPublished = true
+                                                ),
+                                                notifyAll = notifyPublish
+                                            )
+                                        },
+                                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldNeon, contentColor = Color(0xFF0B0E17)),
+                                        modifier = Modifier.weight(1f).height(48.dp).testTag("admin_publish_result_btn")
+                                    ) { Text("Publish Result", fontWeight = FontWeight.Bold, fontSize = 12.sp) }
+                                }
+                            }
+
+                            val ranks = computeCompetitionRanks(examAttempts)
+                            val sorted = examAttempts.sortedWith(compareBy<ScholarshipAttempt> { ranks[it.id] ?: Int.MAX_VALUE }.thenByDescending { it.score })
+                            sorted.forEach { a ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(ObsidianCard).padding(12.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("Rank #${ranks[a.id] ?: "-"} • ${a.displayName}", color = ObsidianTextPrimary, fontWeight = FontWeight.Bold)
+                                        Text("${a.category} • Roll: ${a.rollNumber} • Seat: ${a.seatNumber}", color = ObsidianTextSecondary, fontSize = 11.sp)
+                                    }
+                                    Text("${a.score}/${a.totalMarks}", color = EmeraldNeon, fontWeight = FontWeight.ExtraBold)
+                                }
+                            }
+                        }
                     }
                 }
+            }
+        }
+    }
+
+    previewScreenshot?.let { dataUrl ->
+        val fullBmp = remember(dataUrl) { WebPortalExporter.decodeDataUrlBitmap(dataUrl) }
+        AlertDialog(
+            onDismissRequest = { previewScreenshot = null },
+            title = { Text("Payment Screenshot", fontWeight = FontWeight.Bold) },
+            text = {
+                if (fullBmp != null) {
+                    Image(
+                        bitmap = fullBmp.asImageBitmap(),
+                        contentDescription = "Full payment screenshot",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp).clip(RoundedCornerShape(12.dp))
+                    )
+                } else {
+                    Text("Unable to decode screenshot.")
+                }
+            },
+            confirmButton = { Button(onClick = { previewScreenshot = null }) { Text("Close") } }
+        )
+    }
+}
+
+@Composable
+private fun TimeWindowRow(label: String, millis: Long, onPick: () -> Unit, onClear: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(ObsidianSurface)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(label, color = SaffronGold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Text(fmtWindow(millis), color = ObsidianTextPrimary, fontSize = 11.sp)
+        }
+        TextButton(onClick = onPick, modifier = Modifier.heightIn(min = 48.dp)) { Text("Set", fontSize = 11.sp) }
+        if (millis > 0L) {
+            IconButton(onClick = onClear) {
+                Icon(Icons.Default.Clear, contentDescription = "Clear time", tint = RoseAlert, modifier = Modifier.size(18.dp))
             }
         }
     }
@@ -278,12 +673,8 @@ fun AdminWebTrustPortalTab(controller: TrustAndScholarshipController?) {
     val context = LocalContext.current
     val community by controller.community.collectAsState()
     val domainResult by controller.domainResult.collectAsState()
-    val toppers by controller.toppersCopies.collectAsState()
-    val testimonials by controller.testimonials.collectAsState()
-    val pyqs by controller.pyqPapers.collectAsState()
     val busy by controller.busy.collectAsState()
 
-    var subTab by remember { mutableIntStateOf(0) } // 0 Portal, 1 Toppers, 2 Results, 3 PYQs, 4 Channels
     var showPreview by remember { mutableStateOf(false) }
 
     val sha1 = remember { WebPortalExporter.readSigningSha(context, "SHA-1") }
@@ -297,243 +688,128 @@ fun AdminWebTrustPortalTab(controller: TrustAndScholarshipController?) {
 
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                val labels = listOf("Portal & Export", "Toppers", "Results", "PYQs", "Channels")
-                items(labels.size) { i ->
-                    val lbl = labels[i]
-                    val active = subTab == i
-                    Box(
-                        modifier = Modifier.height(48.dp).clip(RoundedCornerShape(12.dp)).background(if (active) ElectricCyan else ObsidianCard).clickable { subTab = i }.padding(horizontal = 14.dp),
-                        contentAlignment = Alignment.Center
-                    ) { Text(lbl, color = if (active) Color(0xFF0B0E17) else ObsidianTextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp) }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(ObsidianCard)
+                    .border(1.dp, SaffronGold.copy(alpha = 0.5f), RoundedCornerShape(18.dp))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("1. Open-by-Default (smartstudyraj.netlify.app)", color = SaffronGold, fontWeight = FontWeight.Bold)
+                Text("Host assetlinks.json at https://smartstudyraj.netlify.app/.well-known/assetlinks.json so Android auto-verifies HTTPS links without manual prompts.", color = ObsidianTextSecondary, fontSize = 12.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { WebPortalExporter.shareTextFile(context, "assetlinks.json", assetJson, "application/json", "Export assetlinks.json") },
+                        colors = ButtonDefaults.buttonColors(containerColor = SaffronGold, contentColor = Color(0xFF0B0E17)),
+                        modifier = Modifier.weight(1f).height(48.dp)
+                    ) { Icon(Icons.Default.Share, null); Spacer(Modifier.width(4.dp)); Text("Export JSON", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                    OutlinedButton(onClick = { controller.checkDomainAssetLinks("smartstudyraj.netlify.app") }, enabled = !busy, modifier = Modifier.weight(1f).height(48.dp)) {
+                        Text(if (busy) "Checking..." else "Test Live URL", fontSize = 12.sp)
+                    }
+                }
+                if (domainResult != null) {
+                    val dr = domainResult!!
+                    Text(dr.summary, color = if (dr.packageMatched && dr.shaMatched) EmeraldNeon else SaffronGold, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
-
-        when (subTab) {
-            0 -> {
-                item {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(ObsidianCard).border(1.dp, SaffronGold.copy(alpha = 0.5f), RoundedCornerShape(18.dp)).padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text("1. Automatic Open-by-Default (rasrajasthan.com)", color = SaffronGold, fontWeight = FontWeight.Bold)
-                        Text("Host assetlinks.json at https://rasrajasthan.com/.well-known/assetlinks.json so Android auto-verifies links for every user with zero manual permission prompts.", color = ObsidianTextSecondary, fontSize = 12.sp)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
-                                onClick = { WebPortalExporter.shareTextFile(context, "assetlinks.json", assetJson, "application/json", "Export assetlinks.json") },
-                                colors = ButtonDefaults.buttonColors(containerColor = SaffronGold, contentColor = Color(0xFF0B0E17)),
-                                modifier = Modifier.weight(1f).height(48.dp)
-                            ) { Icon(Icons.Default.Share, null); Spacer(Modifier.width(4.dp)); Text("Export JSON", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
-                            OutlinedButton(onClick = { controller.checkDomainAssetLinks("rasrajasthan.com") }, enabled = !busy, modifier = Modifier.weight(1f).height(48.dp)) {
-                                Text(if (busy) "Checking..." else "Test Live URL", fontSize = 12.sp)
-                            }
-                        }
-                        if (domainResult != null) {
-                            val dr = domainResult!!
-                            Text(dr.summary, color = if (dr.packageMatched && dr.shaMatched) EmeraldNeon else SaffronGold, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                }
-                item {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(ObsidianCard).border(1.dp, ElectricCyan.copy(alpha = 0.4f), RoundedCornerShape(18.dp)).padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text("2. Companion Website & Privacy HTML", color = ElectricCyan, fontWeight = FontWeight.Bold)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
-                                onClick = {
-                                    WebPortalExporter.shareTextFile(
-                                        context, "index.html",
-                                        WebPortalExporter.buildCompanionWebsiteHtml(community),
-                                        "text/html", "Export Website index.html"
-                                    )
-                                },
-                                colors = ButtonDefaults.buttonColors(containerColor = ElectricCyan, contentColor = Color(0xFF0B0E17)),
-                                modifier = Modifier.weight(1f).height(48.dp)
-                            ) { Text("index.html", fontWeight = FontWeight.Bold) }
-                            Button(
-                                onClick = {
-                                    WebPortalExporter.shareTextFile(
-                                        context, "privacy.html",
-                                        WebPortalExporter.buildPrivacyHtml(community),
-                                        "text/html", "Export privacy.html"
-                                    )
-                                },
-                                colors = ButtonDefaults.buttonColors(containerColor = CyberViolet, contentColor = Color.White),
-                                modifier = Modifier.weight(1f).height(48.dp)
-                            ) { Text("privacy.html", fontWeight = FontWeight.Bold) }
-                        }
-                        OutlinedButton(onClick = { showPreview = !showPreview }, modifier = Modifier.fillMaxWidth().height(48.dp)) {
-                            Text(if (showPreview) "Hide In-App Website Preview" else "Preview Website Inside App")
-                        }
-                        if (showPreview) {
-                            val html = remember(community) { WebPortalExporter.buildCompanionWebsiteHtml(community) }
-                            AndroidView(
-                                factory = { ctx ->
-                                    WebView(ctx).apply {
-                                        settings.javaScriptEnabled = false
-                                        loadDataWithBaseURL("https://rasrajasthan.com", html, "text/html", "utf-8", null)
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth().height(340.dp).clip(RoundedCornerShape(12.dp))
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(ObsidianCard)
+                    .border(1.dp, ElectricCyan.copy(alpha = 0.4f), RoundedCornerShape(18.dp))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("2. Companion Website & Privacy HTML", color = ElectricCyan, fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = {
+                            WebPortalExporter.shareTextFile(
+                                context, "index.html",
+                                WebPortalExporter.buildCompanionWebsiteHtml(community),
+                                "text/html", "Export Website index.html"
                             )
-                        }
-                    }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = ElectricCyan, contentColor = Color(0xFF0B0E17)),
+                        modifier = Modifier.weight(1f).height(48.dp)
+                    ) { Text("index.html", fontWeight = FontWeight.Bold) }
+                    Button(
+                        onClick = {
+                            WebPortalExporter.shareTextFile(
+                                context, "privacy.html",
+                                WebPortalExporter.buildPrivacyHtml(community),
+                                "text/html", "Export privacy.html"
+                            )
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = CyberViolet, contentColor = Color.White),
+                        modifier = Modifier.weight(1f).height(48.dp)
+                    ) { Text("privacy.html", fontWeight = FontWeight.Bold) }
                 }
-                item {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(ObsidianCard).border(1.dp, EmeraldNeon.copy(alpha = 0.4f), RoundedCornerShape(18.dp)).padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text("3. Remove Play Protect Warning (Google Play)", color = EmeraldNeon, fontWeight = FontWeight.Bold)
-                        Text("No app code can turn off Play Protect for sideloaded APKs. Upload an .aab bundle to Google Play Console with Play App Signing, host privacy.html, and complete Data Safety — then warnings disappear permanently for every student.", color = ObsidianTextSecondary, fontSize = 12.sp)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = { copy("SHA-1", sha1) }, modifier = Modifier.weight(1f).height(48.dp)) {
-                                Icon(Icons.Default.ContentCopy, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Copy SHA-1", fontSize = 11.sp)
+                OutlinedButton(onClick = { showPreview = !showPreview }, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                    Text(if (showPreview) "Hide In-App Website Preview" else "Preview Website Inside App")
+                }
+                if (showPreview) {
+                    val html = remember(community) { WebPortalExporter.buildCompanionWebsiteHtml(community) }
+                    AndroidView(
+                        factory = { ctx ->
+                            WebView(ctx).apply {
+                                settings.javaScriptEnabled = false
+                                loadDataWithBaseURL("https://smartstudyraj.netlify.app", html, "text/html", "utf-8", null)
                             }
-                            OutlinedButton(onClick = { copy("SHA-256", sha256) }, modifier = Modifier.weight(1f).height(48.dp)) {
-                                Icon(Icons.Default.ContentCopy, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Copy SHA-256", fontSize = 11.sp)
-                            }
-                        }
-                        var c1 by remember { mutableStateOf(false) }
-                        var c2 by remember { mutableStateOf(false) }
-                        var c3 by remember { mutableStateOf(false) }
-                        CheckLine("Host privacy.html & index.html on rasrajasthan.com", c1) { c1 = it }
-                        CheckLine("Upload /.well-known/assetlinks.json (HTTPS 200)", c2) { c2 = it }
-                        CheckLine("Publish signed .aab to Google Play Console", c3) { c3 = it }
-                    }
+                        },
+                        modifier = Modifier.fillMaxWidth().height(340.dp).clip(RoundedCornerShape(12.dp))
+                    )
                 }
             }
-            1 -> {
-                item {
-                    var tTitle by remember { mutableStateOf("") }
-                    var tName by remember { mutableStateOf("") }
-                    var tRank by remember { mutableStateOf("RAS Rank 1") }
-                    var tPaper by remember { mutableStateOf("GS-I") }
-                    var tScore by remember { mutableStateOf("") }
-                    var tPdf by remember { mutableStateOf("") }
-                    var tTips by remember { mutableStateOf("") }
-                    Column(
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(ObsidianCard).padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text("Publish Topper Copy", color = CyberViolet, fontWeight = FontWeight.Bold)
-                        OutlinedTextField(value = tTitle, onValueChange = { tTitle = it }, label = { Text("Copy Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(value = tName, onValueChange = { tName = it }, label = { Text("Topper Name") }, singleLine = true, modifier = Modifier.weight(1f))
-                            OutlinedTextField(value = tRank, onValueChange = { tRank = it }, label = { Text("Rank") }, singleLine = true, modifier = Modifier.weight(1f))
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(value = tPaper, onValueChange = { tPaper = it }, label = { Text("GS-I..IV") }, singleLine = true, modifier = Modifier.weight(1f))
-                            OutlinedTextField(value = tScore, onValueChange = { tScore = it }, label = { Text("Marks") }, singleLine = true, modifier = Modifier.weight(1f))
-                        }
-                        OutlinedTextField(value = tPdf, onValueChange = { tPdf = it }, label = { Text("PDF URL (Drive/Direct)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        OutlinedTextField(value = tTips, onValueChange = { tTips = it }, label = { Text("Key takeaways") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        Button(
-                            onClick = {
-                                if (tTitle.isNotBlank()) {
-                                    controller.saveTopperCopy(TopperCopy(title = tTitle, topperName = tName, rankLabel = tRank, paper = tPaper, scoreLabel = tScore, pdfUrl = tPdf, tipsSummary = tTips))
-                                    tTitle = ""; tPdf = ""; tTips = ""
-                                }
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = CyberViolet, contentColor = Color.White),
-                            modifier = Modifier.fillMaxWidth().height(48.dp)
-                        ) { Text("Publish Copy", fontWeight = FontWeight.Bold) }
+        }
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(ObsidianCard)
+                    .border(1.dp, EmeraldNeon.copy(alpha = 0.4f), RoundedCornerShape(18.dp))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text("3. Play Protect Appeal Guide (Without Play Console)", color = EmeraldNeon, fontWeight = FontWeight.Bold)
+                Text(
+                    "Note: Koi bhi Android app code sideloaded APK par Play Protect warning ko bypass nahi kar sakta. Play Console ke bina warning hatane ka official tareeka sirf yahi hai: permanent release keystore se APK sign karein, unnecessary permissions hatayein (RECORD_AUDIO hata diya gaya hai, usesCleartextTraffic=false), aur Google Play Protect Appeal Form mein apna APK + SHA-256 submit karein.",
+                    color = ObsidianTextSecondary,
+                    fontSize = 12.sp
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { copy("SHA-1", sha1) }, modifier = Modifier.weight(1f).height(48.dp)) {
+                        Icon(Icons.Default.ContentCopy, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Copy SHA-1", fontSize = 11.sp)
+                    }
+                    OutlinedButton(onClick = { copy("SHA-256", sha256) }, modifier = Modifier.weight(1f).height(48.dp)) {
+                        Icon(Icons.Default.ContentCopy, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Copy SHA-256", fontSize = 11.sp)
                     }
                 }
-                items(toppers, key = { it.id }) { c ->
-                    Row(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(ObsidianCard).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(c.title, color = ObsidianTextPrimary, fontWeight = FontWeight.Bold)
-                            Text("${c.topperName} • ${c.rankLabel} • ${c.paper}", color = ObsidianTextSecondary, fontSize = 11.sp)
+                Button(
+                    onClick = {
+                        runCatching {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://support.google.com/googleplay/android-developer/contact/protectappeals")))
                         }
-                        IconButton(onClick = { controller.deleteTopperCopy(c.id) }) { Icon(Icons.Default.Delete, null, tint = RoseAlert) }
-                    }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = SaffronGold, contentColor = Color(0xFF0B0E17)),
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                ) {
+                    Icon(Icons.Default.OpenInNew, null, Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Open Play Protect Appeal Form", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 }
-            }
-            2 -> {
-                items(testimonials, key = { it.id }) { t ->
-                    Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(ObsidianCard).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("${t.studentName} • ${t.rankOrExam} (${t.status})", color = ObsidianTextPrimary, fontWeight = FontWeight.Bold)
-                        Text(t.quote, color = ObsidianTextSecondary, fontSize = 12.sp)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
-                                onClick = { controller.setTestimonialStatus(t.id, "APPROVED") },
-                                colors = ButtonDefaults.buttonColors(containerColor = EmeraldNeon, contentColor = Color(0xFF0B0E17)),
-                                modifier = Modifier.weight(1f).height(48.dp)
-                            ) { Icon(Icons.Default.CheckCircle, null, Modifier.size(16.dp)); Text("Approve") }
-                            OutlinedButton(onClick = { controller.deleteTestimonial(t.id) }, modifier = Modifier.weight(1f).height(48.dp)) {
-                                Text("Delete", color = RoseAlert)
-                            }
-                        }
-                    }
-                }
-            }
-            3 -> {
-                item {
-                    var pTitle by remember { mutableStateOf("") }
-                    var pYear by remember { mutableStateOf("2024") }
-                    var pStage by remember { mutableStateOf("Prelims") }
-                    var pMins by remember { mutableStateOf("180") }
-                    var pUrl by remember { mutableStateOf("") }
-                    Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(ObsidianCard).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Publish RPSC PYQ Paper", color = SaffronGold, fontWeight = FontWeight.Bold)
-                        OutlinedTextField(value = pTitle, onValueChange = { pTitle = it }, label = { Text("Paper Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(value = pYear, onValueChange = { pYear = it.filter(Char::isDigit).take(4) }, label = { Text("Year") }, singleLine = true, modifier = Modifier.weight(1f))
-                            OutlinedTextField(value = pStage, onValueChange = { pStage = it }, label = { Text("Stage") }, singleLine = true, modifier = Modifier.weight(1f))
-                            OutlinedTextField(value = pMins, onValueChange = { pMins = it.filter(Char::isDigit).take(3) }, label = { Text("Mins") }, singleLine = true, modifier = Modifier.weight(1f))
-                        }
-                        OutlinedTextField(value = pUrl, onValueChange = { pUrl = it }, label = { Text("PDF URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        Button(
-                            onClick = {
-                                if (pTitle.isNotBlank() && pUrl.isNotBlank()) {
-                                    controller.savePyqPaper(PyqPaper(title = pTitle, year = pYear.toIntOrNull() ?: 2024, stage = pStage, durationMinutes = pMins.toIntOrNull() ?: 180, pdfUrl = pUrl))
-                                    pTitle = ""; pUrl = ""
-                                }
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = SaffronGold, contentColor = Color(0xFF0B0E17)),
-                            modifier = Modifier.fillMaxWidth().height(48.dp)
-                        ) { Text("Publish PYQ Paper", fontWeight = FontWeight.Bold) }
-                    }
-                }
-                items(pyqs, key = { it.id }) { p ->
-                    Row(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(ObsidianCard).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(p.title, color = ObsidianTextPrimary, fontWeight = FontWeight.Bold)
-                            Text("${p.year} • ${p.stage} • ${p.durationMinutes} min", color = ObsidianTextSecondary, fontSize = 11.sp)
-                        }
-                        IconButton(onClick = { controller.deletePyqPaper(p.id) }) { Icon(Icons.Default.Delete, null, tint = RoseAlert) }
-                    }
-                }
-            }
-            else -> {
-                item {
-                    var wa by remember(community.whatsappUrl) { mutableStateOf(community.whatsappUrl) }
-                    var tg by remember(community.telegramUrl) { mutableStateOf(community.telegramUrl) }
-                    var yt by remember(community.youtubeUrl) { mutableStateOf(community.youtubeUrl) }
-                    var ig by remember(community.instagramUrl) { mutableStateOf(community.instagramUrl) }
-                    var web by remember(community.websiteUrl) { mutableStateOf(community.websiteUrl) }
-                    var ph by remember(community.helplinePhone) { mutableStateOf(community.helplinePhone) }
-                    var em by remember(community.supportEmail) { mutableStateOf(community.supportEmail) }
-                    Column(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(ObsidianCard).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Official Community & Legal Links", color = EmeraldNeon, fontWeight = FontWeight.Bold)
-                        OutlinedTextField(value = wa, onValueChange = { wa = it }, label = { Text("WhatsApp Channel / Group URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        OutlinedTextField(value = tg, onValueChange = { tg = it }, label = { Text("Telegram Channel URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        OutlinedTextField(value = yt, onValueChange = { yt = it }, label = { Text("YouTube Channel URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        OutlinedTextField(value = ig, onValueChange = { ig = it }, label = { Text("Instagram URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        OutlinedTextField(value = web, onValueChange = { web = it }, label = { Text("Website URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        OutlinedTextField(value = ph, onValueChange = { ph = it }, label = { Text("Helpline Phone") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        OutlinedTextField(value = em, onValueChange = { em = it }, label = { Text("Support / Privacy Email") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        Button(
-                            onClick = { controller.saveCommunityConfig(CommunityConfig(wa, tg, yt, ig, web, ph, em)) },
-                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldNeon, contentColor = Color(0xFF0B0E17)),
-                            modifier = Modifier.fillMaxWidth().height(48.dp)
-                        ) { Text("Save Official Links", fontWeight = FontWeight.Bold) }
-                    }
-                }
+                var c1 by remember { mutableStateOf(false) }
+                var c2 by remember { mutableStateOf(false) }
+                var c3 by remember { mutableStateOf(false) }
+                CheckLine("Host privacy.html & index.html on smartstudyraj.netlify.app", c1) { c1 = it }
+                CheckLine("Upload /.well-known/assetlinks.json (HTTPS 200)", c2) { c2 = it }
+                CheckLine("Submit signed APK + SHA-256 to Play Protect Appeal", c3) { c3 = it }
             }
         }
     }

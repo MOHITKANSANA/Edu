@@ -264,18 +264,21 @@ fun ProServicesHubScreen(
                 exams = schExams,
                 registrations = schRegs,
                 attempts = schAttempts,
+                batches = batches,
                 currentUid = controller.currentUid,
                 defaultName = studentName,
                 defaultDistrict = district,
                 busy = trustBusy,
-                onSubmitRegistration = { exId, fn, fat, dist, cat, med, mob, pho ->
-                    trustController?.submitRegistration(exId, fn, fat, dist, cat, med, mob, pho)
+                onSubmitRegistration = { exId, fn, fat, dob, dist, cat, med, mob, pho, payShot ->
+                    trustController?.submitRegistration(exId, fn, fat, dob, dist, cat, med, mob, pho, payShot)
                 },
                 onSubmitAttempt = { att, done ->
                     trustController?.submitScholarshipAttempt(att, done)
                 },
-                onOpenPdf = onOpenPdf,
-                onOpenFeesScreen = { onOpenModule(ProModule.FEES_RECEIPTS) },
+                onClaimFreeCourses = { attId, ids, done ->
+                    trustController?.claimFreeCourses(attId, ids, done)
+                },
+                onEnrollBatchById = {},
                 onToast = onToast,
                 onBack = { onOpenModule(null) }
             )

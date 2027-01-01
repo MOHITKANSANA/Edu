@@ -41,7 +41,7 @@ object ProShareBitmapRenderer {
             val intent = Intent(Intent.ACTION_SEND).apply {
                 type = "image/png"
                 putExtra(Intent.EXTRA_STREAM, uri)
-                putExtra(Intent.EXTRA_TEXT, "$shareTitle — SUPER RAS RAJASTHAN (https://rasrajasthan.com)")
+                putExtra(Intent.EXTRA_TEXT, "$shareTitle — SUPER RAS RAJASTHAN (https://smartstudyraj.netlify.app)")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             context.startActivity(Intent.createChooser(intent, shareTitle))
@@ -140,7 +140,7 @@ object ProShareBitmapRenderer {
         c.drawText("Verified Digital Seal", w - 110f, 795f, p)
         p.color = Color.parseColor("#9BA7C2")
         p.typeface = Typeface.DEFAULT
-        c.drawText("rasrajasthan.com", w - 110f, 830f, p)
+        c.drawText("smartstudyraj.netlify.app", w - 110f, 830f, p)
 
         shareBitmap(context, bmp, "cert_${cert.id}.png", "Share Certificate")
     }
@@ -260,7 +260,7 @@ object ProShareBitmapRenderer {
         p.color = Color.parseColor("#9BA7C2")
         p.textSize = 24f
         p.typeface = Typeface.DEFAULT
-        c.drawText("Scan / Verify ID at rasrajasthan.com", w / 2f, 1215f, p)
+        c.drawText("Scan / Verify ID at smartstudyraj.netlify.app", w / 2f, 1215f, p)
         p.color = Color.parseColor("#10B981")
         p.textSize = 22f
         p.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
@@ -352,7 +352,7 @@ object ProShareBitmapRenderer {
         p.textAlign = Paint.Align.CENTER
         p.color = Color.parseColor("#64748B")
         p.textSize = 22f
-        c.drawText("Computer-generated digital ledger receipt • rasrajasthan.com", w / 2f, 1085f, p)
+        c.drawText("Computer-generated digital ledger receipt • smartstudyraj.netlify.app", w / 2f, 1085f, p)
 
         shareBitmap(context, bmp, "receipt_${receipt.id}.png", "Share Fee Receipt")
     }

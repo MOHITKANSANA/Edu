@@ -38,7 +38,7 @@ object ScholarshipBitmapRenderer {
             val intent = Intent(Intent.ACTION_SEND).apply {
                 type = "image/png"
                 putExtra(Intent.EXTRA_STREAM, uri)
-                putExtra(Intent.EXTRA_TEXT, "$title — SUPER RAS RAJASTHAN (https://rasrajasthan.com)")
+                putExtra(Intent.EXTRA_TEXT, "$title — Super RAS Rajasthan (https://smartstudyraj.netlify.app)")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             context.startActivity(Intent.createChooser(intent, title))
@@ -85,11 +85,11 @@ object ScholarshipBitmapRenderer {
         p.color = Color.parseColor("#22D3EE")
         p.textSize = 20f
         p.typeface = Typeface.DEFAULT
-        c.drawText("ROLL NUMBER (VERIFIED)", w / 2f, 294f, p)
+        c.drawText("APP: ${reg.applicationNumber.ifBlank { "PENDING" }}  •  SEAT: ${reg.seatNumber.ifBlank { "PENDING" }}", w / 2f, 294f, p)
         p.color = Color.parseColor("#F59E0B")
-        p.textSize = 42f
+        p.textSize = 40f
         p.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        c.drawText(reg.rollNumber.ifBlank { "PENDING" }, w / 2f, 338f, p)
+        c.drawText("ROLL: ${reg.rollNumber.ifBlank { "PENDING" }}", w / 2f, 338f, p)
 
         // Passport Photo Frame (right side)
         val photoRect = RectF(690f, 395f, 910f, 655f)
@@ -123,14 +123,15 @@ object ScholarshipBitmapRenderer {
             p.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             c.drawText(value.take(26), 90f, y + 32f, p)
         }
-        field("Candidate Name", reg.fullName, 425f)
-        field("Father's Name", reg.fatherName, 510f)
-        field("District & Category", "${reg.district.ifBlank { "Rajasthan" }} • ${reg.category}", 595f)
-        field("Exam Medium", reg.medium, 680f)
-        field("Date & Time", exam.examDateLabel.ifBlank { "As scheduled by Admin" }, 765f)
-        field("Duration / Marks", "${exam.durationMinutes} min • ${exam.totalMarks} marks", 850f)
+        field("Candidate Name", reg.fullName, 420f)
+        field("Father's Name", reg.fatherName, 500f)
+        field("Date of Birth (DOB)", reg.dob.ifBlank { "—" }, 580f)
+        field("District & Category", "${reg.district.ifBlank { "Rajasthan" }} • ${reg.category}", 660f)
+        field("Exam Medium", reg.medium, 740f)
+        field("Date & Time", exam.examDateLabel.ifBlank { "As scheduled by Admin" }, 820f)
+        field("Duration / Marks", "${exam.durationMinutes} min • ${exam.totalMarks} marks", 900f)
         if (reg.examSeatNote.isNotBlank()) {
-            field("Exam Seat / Batch Note", reg.examSeatNote, 935f)
+            field("Center / Note", reg.examSeatNote, 968f)
         }
 
         // QR verification matrix
@@ -166,7 +167,7 @@ object ScholarshipBitmapRenderer {
         p.color = Color.parseColor("#94A3B8")
         p.textSize = 20f
         p.typeface = Typeface.DEFAULT
-        c.drawText("rasrajasthan.com • Keep this Roll No. ready to unlock the test", w / 2f, 1300f, p)
+        c.drawText("smartstudyraj.netlify.app • Use App/Roll/Seat No. to start test", w / 2f, 1300f, p)
 
         sharePng(context, bmp, "admit_${reg.rollNumber.ifBlank { reg.id }}.png", "Share Official Admit Card")
     }
@@ -237,7 +238,7 @@ object ScholarshipBitmapRenderer {
         p.color = Color.parseColor("#94A3B8")
         p.textSize = 22f
         p.typeface = Typeface.DEFAULT
-        c.drawText("SUPER RAS RAJASTHAN • rasrajasthan.com", w / 2f, 1005f, p)
+        c.drawText("SUPER RAS RAJASTHAN • smartstudyraj.netlify.app", w / 2f, 1005f, p)
 
         sharePng(context, bmp, "rank_${attempt.rollNumber.ifBlank { attempt.id }}.png", "Share Scholarship Rank Card")
     }
@@ -325,7 +326,7 @@ object ScholarshipBitmapRenderer {
 
         p.color = Color.parseColor("#94A3B8")
         p.textSize = 20f
-        c.drawText("Official Parent Update • rasrajasthan.com", w / 2f, 1205f, p)
+        c.drawText("Official Parent Update • smartstudyraj.netlify.app", w / 2f, 1205f, p)
 
         sharePng(context, bmp, "parent_report_${rollId.replace("-", "_")}.png", "Share Parent Progress Report")
     }

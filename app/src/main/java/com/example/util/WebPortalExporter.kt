@@ -78,7 +78,7 @@ object WebPortalExporter {
 
     fun buildPrivacyHtml(cfg: CommunityConfig): String {
         val email = escapeHtml(cfg.supportEmail.ifBlank { "mohitkansana82@gmail.com" })
-        val site = escapeHtml(cfg.websiteUrl.ifBlank { "https://rasrajasthan.com" })
+        val site = escapeHtml(cfg.websiteUrl.ifBlank { "https://smartstudyraj.netlify.app" })
         return """
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -109,7 +109,7 @@ h1,h2{color:#f59e0b;margin-top:22px}h1{margin-top:0}a{color:#22d3ee}
     }
 
     fun buildCompanionWebsiteHtml(cfg: CommunityConfig): String {
-        val site = escapeHtml(cfg.websiteUrl.ifBlank { "https://rasrajasthan.com" })
+        val site = escapeHtml(cfg.websiteUrl.ifBlank { "https://smartstudyraj.netlify.app" })
         val email = escapeHtml(cfg.supportEmail.ifBlank { "mohitkansana82@gmail.com" })
         val phone = escapeHtml(cfg.helplinePhone)
         val waBtn = if (cfg.whatsappUrl.isNotBlank()) """<a class="btn sec" href="${escapeHtml(cfg.whatsappUrl)}">WhatsApp Channel</a>""" else ""
@@ -180,7 +180,7 @@ $waBtn $tgBtn $ytBtn
                 .removePrefix("https://")
                 .removePrefix("http://")
                 .trimEnd('/')
-                .ifBlank { "rasrajasthan.com" }
+                .ifBlank { "smartstudyraj.netlify.app" }
             val url = "https://$cleanDomain/.well-known/assetlinks.json"
             val pkg = context.packageName
             val expectedSha = readSigningSha(context, "SHA-256")
@@ -219,26 +219,34 @@ $waBtn $tgBtn $ytBtn
      * Compresses a user-selected Photo Picker URI into a tiny JPEG data URL (~25-70 KB)
      * so it fits comfortably inside a Firestore document while rendering crisply on Admit Cards.
      */
-    suspend fun compressUriToDataUrl(context: Context, uri: Uri, maxDimPx: Int = 260): String? =
+    suspend fun compressUriToDataUrl(context: Context, uri: Uri, maxDimPx: Int = 260, quality: Int = 72): String? =
         withContext(Dispatchers.IO) {
-            runCatching {
-                val input = context.contentResolver.openInputStream(uri) ?: return@withContext null
-                val raw = input.use { BitmapFactory.decodeStream(it) } ?: return@withContext null
-                val scale = maxDimPx.toFloat() / maxOf(raw.width, raw.height).coerceAtLeast(1).toFloat()
-                val scaled = if (scale < 1f) {
-                    Bitmap.createScaledBitmap(
-                        raw,
-                        (raw.width * scale).toInt().coerceAtLeast(1),
-                        (raw.height * scale).toInt().coerceAtLeast(1),
-                        true
-                    )
-                } else raw
-                val out = ByteArrayOutputStream()
-                scaled.compress(Bitmap.CompressFormat.JPEG, 72, out)
-                val bytes = out.toByteArray()
-                "data:image/jpeg;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
-            }.getOrNull()
+            encodePickedImageToDataUrl(context, uri, maxDimPx, quality).ifBlank { null }
         }
+
+    suspend fun compressImageToDataUrl(context: Context, uri: Uri, maxDimPx: Int = 260, quality: Int = 72): String =
+        withContext(Dispatchers.IO) {
+            encodePickedImageToDataUrl(context, uri, maxDimPx, quality)
+        }
+
+    fun encodePickedImageToDataUrl(context: Context, uri: Uri, maxDimPx: Int = 360, quality: Int = 75): String =
+        runCatching {
+            val input = context.contentResolver.openInputStream(uri) ?: return ""
+            val raw = input.use { BitmapFactory.decodeStream(it) } ?: return ""
+            val scale = maxDimPx.toFloat() / maxOf(raw.width, raw.height).coerceAtLeast(1).toFloat()
+            val scaled = if (scale < 1f) {
+                Bitmap.createScaledBitmap(
+                    raw,
+                    (raw.width * scale).toInt().coerceAtLeast(1),
+                    (raw.height * scale).toInt().coerceAtLeast(1),
+                    true
+                )
+            } else raw
+            val out = ByteArrayOutputStream()
+            scaled.compress(Bitmap.CompressFormat.JPEG, quality.coerceIn(40, 95), out)
+            val bytes = out.toByteArray()
+            "data:image/jpeg;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
+        }.getOrDefault("")
 
     fun decodeDataUrlBitmap(dataUrl: String): Bitmap? {
         if (!dataUrl.startsWith("data:image")) return null

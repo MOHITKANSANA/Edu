@@ -409,21 +409,10 @@ private fun SuperEduApp(
         com.example.util.AppUiOverrides.fromJson(homeConfig?.tileOverridesJson)
     }
     var showAppCustomizer by remember { mutableStateOf(false) }
-    var showProServicesHub by remember { mutableStateOf(false) }
-    var activeProModule by remember { mutableStateOf<com.example.ui.screens.pro.ProModule?>(null) }
+    var showScholarshipScreen by rememberSaveable { mutableStateOf(false) }
+    var showProfileStatsScreen by rememberSaveable { mutableStateOf(false) }
+    var showPrivacyScreen by rememberSaveable { mutableStateOf(false) }
     val proContext = LocalContext.current
-    val proController = remember(currentUid, vm.isRuntimeAdmin) {
-        com.example.viewmodel.ProServicesController(
-            context = proContext.applicationContext,
-            currentUid = currentUid,
-            isAdmin = vm.isRuntimeAdmin,
-            onRewardXp = { xp, mins -> vm.rewardXp(xp, mins) },
-            onToast = { msg -> vm.showToast(msg) }
-        )
-    }
-    DisposableEffect(proController) {
-        onDispose { proController.dispose() }
-    }
     val trustController = remember(currentUid, vm.isRuntimeAdmin) {
         com.example.viewmodel.TrustAndScholarshipController(
             context = proContext.applicationContext,
@@ -436,23 +425,13 @@ private fun SuperEduApp(
     DisposableEffect(trustController) {
         onDispose { trustController.dispose() }
     }
-    val proLocalState by proController.local.collectAsStateWithLifecycle()
-    val daysLeftToExam = remember(proLocalState.targetExamMillis) {
-        ((proLocalState.targetExamMillis - System.currentTimeMillis()) / 86_400_000L).coerceAtLeast(0L)
-    }
-    val trustPyqPapers by trustController.pyqPapers.collectAsStateWithLifecycle()
-    val trustToppersCopies by trustController.toppersCopies.collectAsStateWithLifecycle()
-    var activeRoyalScreen by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(studentName, userDistrict, selectedExamId, stats.xpPoints, stats.streakDays, userPhotoUrl) {
-        proController.syncMyLeaderboard(
-            displayName = studentName,
-            district = userDistrict,
-            selectedExamId = selectedExamId,
-            xpPoints = stats.xpPoints.toLong(),
-            streakDays = stats.streakDays.toLong().coerceAtLeast(1L),
-            photoUrl = userPhotoUrl.orEmpty()
-        )
-    }
+    val schExams by trustController.exams.collectAsStateWithLifecycle()
+    val schRegs by trustController.registrations.collectAsStateWithLifecycle()
+    val schAttempts by trustController.attempts.collectAsStateWithLifecycle()
+    val trustBusy by trustController.busy.collectAsStateWithLifecycle()
+    val officialChannels by trustController.officialChannels.collectAsStateWithLifecycle()
+    val personalNotifications by trustController.personalNotifications.collectAsStateWithLifecycle()
+    val communityCfg by trustController.community.collectAsStateWithLifecycle()
     val battleSessionState by vm.battleSessionState.collectAsStateWithLifecycle()
 
     LaunchedEffect(statusToast) {
@@ -470,10 +449,10 @@ private fun SuperEduApp(
     }
 
     // Centralized BackHandler so Back never abruptly exits app from sub-screens or non-Home tabs
-    BackHandler(enabled = drawerState.isOpen && !showAdminPanel && !showProServicesHub && activeRoyalScreen == null && !showProfileEditScreen && !showGalleryVideoTrial && activeFullScreenPdf == null && activeLecture == null && activeCourseStudy == null && activeSeriesTestRunner == null && !showCurrentAffairsScreen) {
+    BackHandler(enabled = drawerState.isOpen && !showAdminPanel && !showScholarshipScreen && !showProfileStatsScreen && !showPrivacyScreen && !showProfileEditScreen && !showGalleryVideoTrial && activeFullScreenPdf == null && activeLecture == null && activeCourseStudy == null && activeSeriesTestRunner == null && !showCurrentAffairsScreen) {
         drawerScope.launch { drawerState.close() }
     }
-    BackHandler(enabled = !drawerState.isOpen && currentScreen == AppScreen.MAIN && selectedTab != MainTab.HOME && !showAdminPanel && !showProServicesHub && activeRoyalScreen == null && !showProfileEditScreen && !showGalleryVideoTrial && activeFullScreenPdf == null && activeLecture == null && activeCourseStudy == null && activeSeriesTestRunner == null && !showCurrentAffairsScreen && !showPinkOmrPage && !showMainsEvalScreen) {
+    BackHandler(enabled = !drawerState.isOpen && currentScreen == AppScreen.MAIN && selectedTab != MainTab.HOME && !showAdminPanel && !showScholarshipScreen && !showProfileStatsScreen && !showPrivacyScreen && !showProfileEditScreen && !showGalleryVideoTrial && activeFullScreenPdf == null && activeLecture == null && activeCourseStudy == null && activeSeriesTestRunner == null && !showCurrentAffairsScreen && !showPinkOmrPage && !showMainsEvalScreen) {
         vm.selectTab(MainTab.HOME)
     }
 
@@ -545,87 +524,54 @@ private fun SuperEduApp(
                     onBack = { showAppCustomizer = false }
                 )
             }
-            showProServicesHub -> {
-                com.example.ui.screens.pro.ProServicesHubScreen(
-                    controller = proController,
-                    activeModule = activeProModule,
-                    onOpenModule = { activeProModule = it },
-                    studentName = studentName,
-                    district = userDistrict,
-                    examLabel = activeExam.title,
-                    selectedExamId = selectedExamId,
-                    xpPoints = stats.xpPoints.toLong(),
-                    streakDays = stats.streakDays.toLong().coerceAtLeast(1L),
-                    photoUrl = userPhotoUrl.orEmpty(),
+            showScholarshipScreen -> {
+                com.example.ui.screens.pro.ScholarshipExamHubScreen(
+                    exams = schExams,
+                    registrations = schRegs,
+                    attempts = schAttempts,
                     batches = batches,
-                    questions = questions,
-                    onToggleMistake = vm::markQuestionMistake,
-                    onToggleBookmark = vm::toggleQuestionBookmark,
-                    onRewardXp = vm::rewardXp,
-                    onToast = vm::showToast,
-                    onBack = {
-                        activeProModule = null
-                        showProServicesHub = false
-                    },
-                    trustController = trustController,
-                    onOpenPdf = { t, u -> vm.openFullScreenPdf(t, u) }
-                )
-            }
-            activeRoyalScreen == "search" -> {
-                com.example.ui.screens.royal.GlobalSearchScreen(
-                    batches = batches,
-                    pdfs = pdfLibrary,
-                    questions = questions,
-                    affairs = currentAffairs,
-                    pyqPapers = trustPyqPapers,
-                    toppersCopies = trustToppersCopies,
-                    onOpenBatch = { b ->
-                        activeRoyalScreen = null
-                        vm.openCourseStudy(b)
-                    },
-                    onOpenPdf = { t, u -> vm.openFullScreenPdf(t, u) },
-                    onOpenAffairs = {
-                        activeRoyalScreen = null
-                        vm.setShowCurrentAffairs(true)
-                    },
-                    onOpenTests = {
-                        activeRoyalScreen = null
-                        vm.selectTab(MainTab.TESTS)
-                    },
-                    onBack = { activeRoyalScreen = null },
-                    onOpenLibrary = {
-                        activeRoyalScreen = null
-                        vm.selectTab(MainTab.LIBRARY)
-                    }
-                )
-            }
-            activeRoyalScreen == "map_quiz" -> {
-                com.example.ui.screens.royal.RajasthanMapQuizScreen(
-                    onRewardXp = vm::rewardXp,
-                    onToast = vm::showToast,
-                    onBack = { activeRoyalScreen = null }
-                )
-            }
-            activeRoyalScreen == "flashcards" -> {
-                com.example.ui.screens.royal.FlashcardsScreen(
-                    onRewardXp = vm::rewardXp,
-                    onToast = vm::showToast,
-                    onBack = { activeRoyalScreen = null }
-                )
-            }
-            activeRoyalScreen == "audio_revision" -> {
-                com.example.ui.screens.royal.AudioRevisionScreen(
-                    slides = rajasthanSlides,
-                    affairs = currentAffairs,
-                    onBack = { activeRoyalScreen = null }
-                )
-            }
-            activeRoyalScreen == "callback" -> {
-                com.example.ui.screens.royal.TeacherCallbackScreen(
-                    studentName = studentName,
+                    currentUid = currentUid,
+                    defaultName = studentName,
+                    defaultDistrict = userDistrict,
                     defaultMobile = userMobile,
+                    busy = trustBusy,
+                    onSubmitRegistration = trustController::submitRegistration,
+                    onSubmitAttempt = trustController::submitScholarshipAttempt,
+                    onClaimFreeCourses = trustController::claimFreeCourses,
+                    onEnrollBatchById = { batchKey ->
+                        val match = batches.firstOrNull { it.cloudId == batchKey || it.id.toString() == batchKey }
+                        if (match != null) vm.enrollInCourse(match)
+                    },
                     onToast = vm::showToast,
-                    onBack = { activeRoyalScreen = null }
+                    onBack = { showScholarshipScreen = false }
+                )
+            }
+            showProfileStatsScreen -> {
+                ProfileStatsScreen(
+                    studentName = studentName,
+                    userDistrict = userDistrict,
+                    userEmail = userEmail,
+                    userMobile = userMobile,
+                    userPhotoUrl = userPhotoUrl,
+                    stats = stats,
+                    myRegistrations = schRegs.filter { it.studentUid == currentUid },
+                    personalAlerts = personalNotifications,
+                    onEditProfile = {
+                        showProfileStatsScreen = false
+                        showProfileEditScreen = true
+                    },
+                    onOpenScholarship = {
+                        showProfileStatsScreen = false
+                        showScholarshipScreen = true
+                    },
+                    onBack = { showProfileStatsScreen = false }
+                )
+            }
+            showPrivacyScreen -> {
+                com.example.ui.screens.pro.PrivacyAndTermsScreen(
+                    supportEmail = communityCfg.supportEmail,
+                    websiteUrl = communityCfg.websiteUrl,
+                    onBack = { showPrivacyScreen = false }
                 )
             }
             showAdminPanel -> {
@@ -692,7 +638,7 @@ private fun SuperEduApp(
                     homeConfig = homeConfig,
                     onSaveHomeConfig = vm::saveHomeConfig,
                     onOpenAppCustomizer = { showAppCustomizer = true },
-                    proController = proController,
+                    proController = null,
                     trustController = trustController
                 )
             }
@@ -804,22 +750,27 @@ private fun SuperEduApp(
                                                 .padding(horizontal = 14.dp, vertical = 14.dp),
                                             verticalArrangement = Arrangement.spacedBy(4.dp)
                                         ) {
-                                            // Royal Minimal Navy & Gold Hero Profile Card
+                                            // Vibrant Colorful Hero Profile Card
                                             Surface(
-                                                shape = RoundedCornerShape(20.dp),
-                                                color = ObsidianCard,
-                                                border = BorderStroke(1.dp, SaffronGold.copy(alpha = 0.50f)),
+                                                shape = RoundedCornerShape(22.dp),
+                                                color = Color.Transparent,
+                                                border = BorderStroke(1.2.dp, Color.White.copy(alpha = 0.28f)),
                                                 modifier = Modifier
                                                     .fillMaxWidth()
                                                     .clickable {
                                                         drawerScope.launch { drawerState.close() }
-                                                        showProfileEditScreen = true
+                                                        showProfileStatsScreen = true
                                                     }
                                                     .testTag("drawer_profile_header_card")
                                             ) {
                                                 Column(
                                                     modifier = Modifier
                                                         .fillMaxWidth()
+                                                        .background(
+                                                            Brush.linearGradient(
+                                                                listOf(Color(0xFF6D28D9), Color(0xFFDB2777), Color(0xFFEA580C))
+                                                            )
+                                                        )
                                                         .padding(14.dp),
                                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                                 ) {
@@ -832,7 +783,7 @@ private fun SuperEduApp(
                                                             modifier = Modifier
                                                                 .size(54.dp)
                                                                 .clip(CircleShape)
-                                                                .border(1.8.dp, SaffronGold, CircleShape)
+                                                                .border(2.dp, Color.White, CircleShape)
                                                         ) {
                                                             if (drawerPhoto != null) {
                                                                 SmartImage(
@@ -851,321 +802,158 @@ private fun SuperEduApp(
                                                             }
                                                         }
                                                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                            Text("SUPER RAS RAJASTHAN", fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold, color = SaffronGold, letterSpacing = 0.8.sp)
-                                                            Text(studentName, fontWeight = FontWeight.Bold, fontSize = 15.5.sp, color = ObsidianTextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                                                Text("ID: ${proController.studentRollId}", fontSize = 10.5.sp, color = WarmGold, fontWeight = FontWeight.SemiBold)
-                                                                if (userDistrict.isNotBlank()) {
-                                                                    Text("• $userDistrict", fontSize = 10.5.sp, color = ObsidianTextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                                }
-                                                            }
-                                                        }
-                                                        Surface(
-                                                            shape = CircleShape,
-                                                            color = SaffronGold.copy(alpha = 0.14f),
-                                                            modifier = Modifier.size(34.dp)
-                                                        ) {
-                                                            Box(contentAlignment = Alignment.Center) {
-                                                                Icon(Icons.Filled.Edit, contentDescription = "Edit Profile", tint = SaffronGold, modifier = Modifier.size(16.dp))
+                                                            Text("Super RAS Rajasthan", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFFFDE68A), letterSpacing = 0.6.sp)
+                                                            Text(studentName, fontWeight = FontWeight.ExtraBold, fontSize = 15.5.sp, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                            if (userDistrict.isNotBlank()) {
+                                                                Text("📍 $userDistrict", fontSize = 10.5.sp, color = Color.White.copy(alpha = 0.9f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                             }
                                                         }
                                                     }
 
-                                                    // 3-Stat Executive Strip (XP • Streak • Goal%)
                                                     Row(
                                                         modifier = Modifier
                                                             .fillMaxWidth()
                                                             .clip(RoundedCornerShape(12.dp))
-                                                            .background(ObsidianSurface)
-                                                            .border(1.dp, ObsidianBorder, RoundedCornerShape(12.dp))
-                                                            .padding(vertical = 8.dp),
+                                                            .background(Color.Black.copy(alpha = 0.25f))
+                                                            .padding(vertical = 7.dp),
                                                         horizontalArrangement = Arrangement.SpaceEvenly
                                                     ) {
                                                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                                            Text("${stats.xpPoints}", color = SaffronGold, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
-                                                            Text("XP", color = ObsidianTextSecondary, fontSize = 9.5.sp)
+                                                            Text("${stats.xpPoints}", color = Color(0xFFFDE68A), fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
+                                                            Text("XP", color = Color.White.copy(alpha = 0.85f), fontSize = 9.5.sp)
                                                         }
                                                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                                            Text("${stats.streakDays}d", color = EmeraldNeon, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
-                                                            Text("Streak", color = ObsidianTextSecondary, fontSize = 9.5.sp)
+                                                            Text("${stats.streakDays}d", color = Color(0xFF6EE7B7), fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
+                                                            Text("Streak", color = Color.White.copy(alpha = 0.85f), fontSize = 9.5.sp)
                                                         }
                                                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                                            Text("$goalPct%", color = ElectricCyan, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
-                                                            Text("Goal", color = ObsidianTextSecondary, fontSize = 9.5.sp)
+                                                            Text("$goalPct%", color = Color(0xFF7DD3FC), fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
+                                                            Text("Goal", color = Color.White.copy(alpha = 0.85f), fontSize = 9.5.sp)
                                                         }
-                                                    }
-
-                                                    Row(
-                                                        modifier = Modifier.fillMaxWidth(),
-                                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                                        verticalAlignment = Alignment.CenterVertically
-                                                    ) {
-                                                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                                            activeExams.take(2).forEach { e ->
-                                                                Surface(
-                                                                    shape = RoundedCornerShape(50),
-                                                                    color = SaffronGold.copy(alpha = 0.14f),
-                                                                    border = BorderStroke(1.dp, SaffronGold.copy(alpha = 0.3f))
-                                                                ) {
-                                                                    Text(e.shortBadge, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = WarmGold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
-                                                                }
-                                                            }
-                                                        }
-                                                        Text(
-                                                            text = "Edit Profile ›",
-                                                            fontSize = 10.5.sp,
-                                                            fontWeight = FontWeight.SemiBold,
-                                                            color = ObsidianTextSecondary
-                                                        )
                                                     }
                                                 }
                                             }
 
-                                            val dHome = uiOverrides.sidebarItem("home", "Home Dashboard", "home")
-                                            val dBatches = uiOverrides.sidebarItem("batches", "Free Batches & Classes", "play")
-                                            val dMains = uiOverrides.sidebarItem("mains_eval", "RAS Red-Pen Copy Checker", "edit_note")
-                                            val dTrick = uiOverrides.sidebarItem("trick_maker", "AI Trick Maker", "brain")
-                                            val dOmr = uiOverrides.sidebarItem("omr", "Pink OMR Studio (Live)", "grid")
-                                            val dFlow = uiOverrides.sidebarItem("flowcharts", "156 Flowcharts & Short Notes", "tree")
-                                            val dTools = uiOverrides.sidebarItem("smart_tools", "Smart Tools & 1v1 Battle", "spark")
-                                            val dVault = uiOverrides.sidebarItem("vault", "E-Library & Saved Vault", "bookmarks")
-                                            val dNotif = uiOverrides.sidebarItem("notifications", "Notifications", "bell")
-                                            val dExams = uiOverrides.sidebarItem("exams", "Switch Streams", "tune")
-                                            val dTheme = uiOverrides.sidebarItem("theme", "Theme", "theme")
-                                            val dAffairs = uiOverrides.sidebarItem("affairs", "Daily Current Affairs", "news")
-                                            val dTests = uiOverrides.sidebarItem("test_series", "Test Series", "quiz")
-                                            val dLogout = uiOverrides.sidebarItem("logout", "Sign Out", "logout")
+                                            Spacer(modifier = Modifier.height(6.dp))
+                                            DrawerSectionHeader("मेनू (रंगीन व क्लीन)")
 
-                                            val drawerColors = NavigationDrawerItemDefaults.colors(
-                                                selectedContainerColor = SaffronGold.copy(alpha = 0.14f),
-                                                unselectedContainerColor = Color.Transparent,
-                                                selectedTextColor = WarmGold,
-                                                unselectedTextColor = ObsidianTextPrimary
-                                            )
-
-                                            // GROUP: LEARN
-                                            DrawerSectionHeader("LEARN")
-                                            NavigationDrawerItem(
-                                                label = { Text(dHome.label) },
-                                                icon = { com.example.ui.components.SmartIconView(dHome.imageUrl, com.example.util.resolveAppIcon(dHome.iconKey, Icons.Filled.Home), null, SaffronGold, Modifier.size(20.dp)) },
-                                                selected = selectedTab == MainTab.HOME && activeRoyalScreen == null,
-                                                colors = drawerColors,
-                                                onClick = { activeRoyalScreen = null; vm.selectTab(MainTab.HOME); drawerScope.launch { drawerState.close() } }
-                                            )
-                                            NavigationDrawerItem(
-                                                label = { Text(dBatches.label) },
-                                                icon = { com.example.ui.components.SmartIconView(dBatches.imageUrl, com.example.util.resolveAppIcon(dBatches.iconKey, Icons.Filled.PlayCircleFilled), null, EmeraldNeon, Modifier.size(20.dp)) },
-                                                selected = selectedTab == MainTab.BATCHES,
-                                                colors = drawerColors,
-                                                onClick = { activeRoyalScreen = null; vm.selectTab(MainTab.BATCHES); drawerScope.launch { drawerState.close() } }
-                                            )
-                                            NavigationDrawerItem(
-                                                label = { Text("Global Smart Search") },
-                                                icon = { Icon(Icons.Filled.Search, contentDescription = null, tint = SaffronGold, modifier = Modifier.size(20.dp)) },
-                                                selected = activeRoyalScreen == "search",
-                                                colors = drawerColors,
-                                                onClick = { activeRoyalScreen = "search"; drawerScope.launch { drawerState.close() } },
-                                                modifier = Modifier.testTag("drawer_global_search_btn")
-                                            )
-                                            NavigationDrawerItem(
-                                                label = { Text(dFlow.label) },
-                                                icon = { com.example.ui.components.SmartIconView(dFlow.imageUrl, com.example.util.resolveAppIcon(dFlow.iconKey, Icons.Filled.AccountTree), null, SaffronGold, Modifier.size(20.dp)) },
-                                                selected = selectedTab == MainTab.TOOLS && !showSmartTools,
-                                                colors = drawerColors,
-                                                onClick = { activeRoyalScreen = null; showSmartTools = false; vm.selectTab(MainTab.TOOLS); drawerScope.launch { drawerState.close() } },
-                                                modifier = Modifier.testTag("drawer_flowcharts_btn")
-                                            )
-                                            NavigationDrawerItem(
-                                                label = { Text(dAffairs.label) },
-                                                icon = { com.example.ui.components.SmartIconView(dAffairs.imageUrl, com.example.util.resolveAppIcon(dAffairs.iconKey, Icons.Filled.Newspaper), null, ElectricCyan, Modifier.size(20.dp)) },
-                                                selected = showCurrentAffairsScreen,
-                                                colors = drawerColors,
-                                                onClick = { activeRoyalScreen = null; vm.setShowCurrentAffairs(true); drawerScope.launch { drawerState.close() } },
-                                                modifier = Modifier.testTag("drawer_affairs_btn")
-                                            )
-                                            NavigationDrawerItem(
-                                                label = { Text(dVault.label) },
-                                                icon = { com.example.ui.components.SmartIconView(dVault.imageUrl, com.example.util.resolveAppIcon(dVault.iconKey, Icons.Filled.Bookmarks), null, ObsidianTextSecondary, Modifier.size(20.dp)) },
-                                                selected = false,
-                                                colors = drawerColors,
-                                                onClick = { activeRoyalScreen = null; vm.setShowSavedVault(true); drawerScope.launch { drawerState.close() } }
-                                            )
-
-                                            // GROUP: PRACTICE & COMPETE
-                                            DrawerSectionHeader("PRACTICE & COMPETE")
-                                            NavigationDrawerItem(
-                                                label = { Text(dTests.label) },
-                                                icon = { com.example.ui.components.SmartIconView(dTests.imageUrl, com.example.util.resolveAppIcon(dTests.iconKey, Icons.Filled.Quiz), null, Color(0xFF8B5CF6), Modifier.size(20.dp)) },
-                                                selected = selectedTab == MainTab.TESTS,
-                                                colors = drawerColors,
-                                                onClick = { activeRoyalScreen = null; vm.selectTab(MainTab.TESTS); drawerScope.launch { drawerState.close() } }
-                                            )
-                                            NavigationDrawerItem(
-                                                label = { Text("Rajasthan Map Quiz") },
-                                                icon = { Icon(Icons.Filled.Map, contentDescription = null, tint = SaffronGold, modifier = Modifier.size(20.dp)) },
-                                                selected = activeRoyalScreen == "map_quiz",
-                                                colors = drawerColors,
-                                                onClick = { activeRoyalScreen = "map_quiz"; drawerScope.launch { drawerState.close() } },
-                                                modifier = Modifier.testTag("drawer_map_quiz_btn")
-                                            )
-                                            NavigationDrawerItem(
-                                                label = { Text("Flashcard Deck (SRS)") },
-                                                icon = { Icon(Icons.Filled.Style, contentDescription = null, tint = ElectricCyan, modifier = Modifier.size(20.dp)) },
-                                                selected = activeRoyalScreen == "flashcards",
-                                                colors = drawerColors,
-                                                onClick = { activeRoyalScreen = "flashcards"; drawerScope.launch { drawerState.close() } },
-                                                modifier = Modifier.testTag("drawer_flashcards_btn")
-                                            )
-                                            NavigationDrawerItem(
-                                                label = { Text("Audio Revision Reader") },
-                                                icon = { Icon(Icons.Filled.Headphones, contentDescription = null, tint = EmeraldNeon, modifier = Modifier.size(20.dp)) },
-                                                selected = activeRoyalScreen == "audio_revision",
-                                                colors = drawerColors,
-                                                onClick = { activeRoyalScreen = "audio_revision"; drawerScope.launch { drawerState.close() } },
-                                                modifier = Modifier.testTag("drawer_audio_rev_btn")
-                                            )
-                                            NavigationDrawerItem(
-                                                label = { Text(dOmr.label) },
-                                                icon = { com.example.ui.components.SmartIconView(dOmr.imageUrl, com.example.util.resolveAppIcon(dOmr.iconKey, Icons.Filled.GridOn), null, Color(0xFFEC4899), Modifier.size(20.dp)) },
-                                                selected = false,
-                                                colors = drawerColors,
-                                                onClick = { activeRoyalScreen = null; vm.openOmrShortcut(); drawerScope.launch { drawerState.close() } }
-                                            )
-                                            NavigationDrawerItem(
-                                                label = { Text(dMains.label) },
-                                                icon = { com.example.ui.components.SmartIconView(dMains.imageUrl, com.example.util.resolveAppIcon(dMains.iconKey, Icons.Filled.EditNote), null, Color(0xFFDC2626), Modifier.size(20.dp)) },
-                                                selected = false,
-                                                colors = drawerColors,
-                                                onClick = { activeRoyalScreen = null; vm.setShowMainsEval(true); drawerScope.launch { drawerState.close() } },
-                                                modifier = Modifier.testTag("drawer_mains_eval_btn")
-                                            )
-                                            NavigationDrawerItem(
-                                                label = { Text(dTrick.label) },
-                                                icon = { com.example.ui.components.SmartIconView(dTrick.imageUrl, com.example.util.resolveAppIcon(dTrick.iconKey, Icons.Filled.Psychology), null, Color(0xFFEC4899), Modifier.size(20.dp)) },
-                                                selected = selectedTab == MainTab.TOOLS && showSmartTools && toolDestination == ToolDestination.TRICK_MAKER,
-                                                colors = drawerColors,
-                                                onClick = {
-                                                    activeRoyalScreen = null
-                                                    showSmartTools = true
-                                                    vm.openTool(ToolDestination.TRICK_MAKER)
-                                                    drawerScope.launch { drawerState.close() }
-                                                },
-                                                modifier = Modifier.testTag("drawer_trick_maker_btn")
-                                            )
-                                            NavigationDrawerItem(
-                                                label = { Text(dTools.label) },
-                                                icon = { com.example.ui.components.SmartIconView(dTools.imageUrl, com.example.util.resolveAppIcon(dTools.iconKey, Icons.Filled.AutoAwesome), null, ElectricCyan, Modifier.size(20.dp)) },
-                                                selected = selectedTab == MainTab.TOOLS && showSmartTools,
-                                                colors = drawerColors,
-                                                onClick = { activeRoyalScreen = null; showSmartTools = true; vm.selectTab(MainTab.TOOLS); drawerScope.launch { drawerState.close() } }
-                                            )
-
-                                            // GROUP: PRO & TRUST
-                                            DrawerSectionHeader("PRO & TRUST")
-                                            NavigationDrawerItem(
-                                                label = { Text("Pro Coaching & Scholarship", fontWeight = FontWeight.Bold, color = SaffronGold) },
-                                                icon = { Icon(Icons.Filled.WorkspacePremium, contentDescription = null, tint = SaffronGold, modifier = Modifier.size(20.dp)) },
-                                                selected = showProServicesHub,
-                                                colors = drawerColors,
-                                                onClick = {
-                                                    activeRoyalScreen = null
-                                                    activeProModule = null
-                                                    showProServicesHub = true
-                                                    drawerScope.launch { drawerState.close() }
-                                                },
-                                                modifier = Modifier.testTag("drawer_pro_suite_btn")
-                                            )
-                                            NavigationDrawerItem(
-                                                label = { Text("Teacher Callback & Doubt") },
-                                                icon = { Icon(Icons.Filled.SupportAgent, contentDescription = null, tint = WarmGold, modifier = Modifier.size(20.dp)) },
-                                                selected = activeRoyalScreen == "callback",
-                                                colors = drawerColors,
-                                                onClick = { activeRoyalScreen = "callback"; drawerScope.launch { drawerState.close() } },
-                                                modifier = Modifier.testTag("drawer_callback_btn")
-                                            )
-                                            NavigationDrawerItem(
-                                                label = { Text("Privacy Policy & Terms") },
-                                                icon = { Icon(Icons.Filled.PrivacyTip, contentDescription = null, tint = ElectricCyan, modifier = Modifier.size(20.dp)) },
-                                                selected = false,
-                                                colors = drawerColors,
-                                                onClick = {
-                                                    activeRoyalScreen = null
-                                                    activeProModule = com.example.ui.screens.pro.ProModule.PRIVACY_TERMS
-                                                    showProServicesHub = true
-                                                    drawerScope.launch { drawerState.close() }
-                                                },
-                                                modifier = Modifier.testTag("drawer_privacy_btn")
-                                            )
-
-                                            if (vm.isRuntimeAdmin) {
-                                                DrawerSectionHeader("ADMIN CONTROL")
-                                                NavigationDrawerItem(
-                                                    label = { Text("Admin CMS Panel", fontWeight = FontWeight.Bold, color = SaffronGold) },
-                                                    icon = { Icon(Icons.Filled.AdminPanelSettings, contentDescription = null, tint = SaffronGold, modifier = Modifier.size(20.dp)) },
-                                                    selected = false,
-                                                    colors = drawerColors,
-                                                    onClick = { vm.setShowAdminPanel(true); drawerScope.launch { drawerState.close() } },
-                                                    modifier = Modifier.testTag("drawer_admin_btn")
-                                                )
-                                                NavigationDrawerItem(
-                                                    label = { Text("Gallery Video Trial (Admin)", fontWeight = FontWeight.SemiBold, color = ElectricCyan) },
-                                                    icon = { Icon(Icons.Filled.VideoLibrary, contentDescription = null, tint = ElectricCyan, modifier = Modifier.size(20.dp)) },
-                                                    selected = showGalleryVideoTrial,
-                                                    colors = drawerColors,
-                                                    onClick = {
-                                                        galleryOpenedFromAdminPanel = false
-                                                        showGalleryVideoTrial = true
-                                                        drawerScope.launch { drawerState.close() }
-                                                    },
-                                                    modifier = Modifier.testTag("drawer_gallery_video_trial_btn")
-                                                )
+                                            ColorfulDrawerItem(
+                                                title = "मेरी प्रोफाइल व XP प्रगति",
+                                                subtitle = "स्ट्रीक, डेली गोल व आवेदन नंबर",
+                                                icon = Icons.Filled.AccountCircle,
+                                                colorA = Color(0xFF7C3AED),
+                                                colorB = Color(0xFFEC4899),
+                                                tag = "drawer_profile_stats_btn"
+                                            ) {
+                                                drawerScope.launch { drawerState.close() }
+                                                showProfileStatsScreen = true
+                                            }
+                                            ColorfulDrawerItem(
+                                                title = "स्कॉलरशिप परीक्षा पोर्टल",
+                                                subtitle = "फॉर्म • एडमिट कार्ड • टेस्ट • रिजल्ट",
+                                                icon = Icons.Filled.WorkspacePremium,
+                                                colorA = Color(0xFFEA580C),
+                                                colorB = Color(0xFFF59E0B),
+                                                tag = "drawer_scholarship_btn"
+                                            ) {
+                                                drawerScope.launch { drawerState.close() }
+                                                showScholarshipScreen = true
+                                            }
+                                            ColorfulDrawerItem(
+                                                title = "सूचनाएं (${notifications.size + personalNotifications.size})",
+                                                subtitle = "ब्रॉडकास्ट व पर्सनल अलर्ट",
+                                                icon = Icons.Filled.NotificationsActive,
+                                                colorA = Color(0xFF0284C7),
+                                                colorB = Color(0xFF06B6D4),
+                                                tag = "drawer_notifications_btn"
+                                            ) {
+                                                drawerScope.launch { drawerState.close() }
+                                                vm.setShowNotifications(true)
+                                            }
+                                            ColorfulDrawerItem(
+                                                title = "Saved Vault",
+                                                subtitle = "बुकमार्क व गलत प्रश्न संग्रह",
+                                                icon = Icons.Filled.Bookmarks,
+                                                colorA = Color(0xFF059669),
+                                                colorB = Color(0xFF14B8A6),
+                                                tag = "drawer_vault_btn"
+                                            ) {
+                                                drawerScope.launch { drawerState.close() }
+                                                vm.setShowSavedVault(true)
+                                            }
+                                            ColorfulDrawerItem(
+                                                title = "एग्ज़ाम स्ट्रीम बदलें (${activeExams.size})",
+                                                subtitle = activeExams.joinToString { it.shortBadge },
+                                                icon = Icons.Filled.Tune,
+                                                colorA = Color(0xFF4F46E5),
+                                                colorB = Color(0xFF7C3AED),
+                                                tag = "drawer_streams_btn"
+                                            ) {
+                                                drawerScope.launch { drawerState.close() }
+                                                vm.openExamChoice()
+                                            }
+                                            ColorfulDrawerItem(
+                                                title = "थीम मोड: ${themeMode.label}",
+                                                subtitle = "डार्क / लाइट / सिस्टम बदलें",
+                                                icon = Icons.Filled.Brightness6,
+                                                colorA = Color(0xFFD97706),
+                                                colorB = Color(0xFFB45309),
+                                                tag = "drawer_theme_btn"
+                                            ) {
+                                                vm.cycleThemeMode()
+                                            }
+                                            ColorfulDrawerItem(
+                                                title = "प्राइवेसी पॉलिसी व नियम",
+                                                subtitle = "सुरक्षा, डेटा नीति व डिस्क्लोज़र",
+                                                icon = Icons.Filled.PrivacyTip,
+                                                colorA = Color(0xFF0D9488),
+                                                colorB = Color(0xFF0284C7),
+                                                tag = "drawer_privacy_btn"
+                                            ) {
+                                                drawerScope.launch { drawerState.close() }
+                                                showPrivacyScreen = true
                                             }
 
-                                            // GROUP: ACCOUNT
-                                            DrawerSectionHeader("ACCOUNT")
-                                            NavigationDrawerItem(
-                                                label = { Text("Edit My Profile") },
-                                                icon = { Icon(Icons.Filled.ManageAccounts, contentDescription = null, tint = WarmGold, modifier = Modifier.size(20.dp)) },
-                                                selected = false,
-                                                colors = drawerColors,
-                                                onClick = {
+                                            if (vm.isRuntimeAdmin) {
+                                                DrawerSectionHeader("एडमिन कंट्रोल")
+                                                ColorfulDrawerItem(
+                                                    title = "Admin CMS Panel",
+                                                    subtitle = "कोर्स, स्कॉलरशिप व चैनल प्रबंधन",
+                                                    icon = Icons.Filled.AdminPanelSettings,
+                                                    colorA = Color(0xFFB91C1C),
+                                                    colorB = Color(0xFFEA580C),
+                                                    tag = "drawer_admin_btn"
+                                                ) {
                                                     drawerScope.launch { drawerState.close() }
-                                                    showProfileEditScreen = true
-                                                },
-                                                modifier = Modifier.testTag("drawer_edit_profile_btn")
-                                            )
-                                            NavigationDrawerItem(
-                                                label = { Text("${dNotif.label} (${notifications.size})") },
-                                                icon = { com.example.ui.components.SmartIconView(dNotif.imageUrl, com.example.util.resolveAppIcon(dNotif.iconKey, Icons.Filled.Notifications), null, ObsidianTextSecondary, Modifier.size(20.dp)) },
-                                                selected = false,
-                                                colors = drawerColors,
-                                                onClick = { vm.setShowNotifications(true); drawerScope.launch { drawerState.close() } }
-                                            )
-                                            NavigationDrawerItem(
-                                                label = { Text("${dExams.label} (${activeExams.size})") },
-                                                icon = { com.example.ui.components.SmartIconView(dExams.imageUrl, com.example.util.resolveAppIcon(dExams.iconKey, Icons.Filled.Tune), null, ObsidianTextSecondary, Modifier.size(20.dp)) },
-                                                selected = false,
-                                                colors = drawerColors,
-                                                onClick = { vm.openExamChoice(); drawerScope.launch { drawerState.close() } }
-                                            )
-                                            NavigationDrawerItem(
-                                                label = { Text("${dTheme.label}: ${themeMode.label}") },
-                                                icon = { com.example.ui.components.SmartIconView(dTheme.imageUrl, com.example.util.resolveAppIcon(dTheme.iconKey, Icons.Filled.Brightness6), null, SaffronGold, Modifier.size(20.dp)) },
-                                                selected = false,
-                                                colors = drawerColors,
-                                                onClick = { vm.cycleThemeMode() }
-                                            )
+                                                    vm.setShowAdminPanel(true)
+                                                }
+                                                ColorfulDrawerItem(
+                                                    title = "Gallery Video Trial",
+                                                    subtitle = "एडमिन वीडियो अपलोड प्रीव्यू",
+                                                    icon = Icons.Filled.VideoLibrary,
+                                                    colorA = Color(0xFF1D4ED8),
+                                                    colorB = Color(0xFF06B6D4),
+                                                    tag = "drawer_gallery_video_trial_btn"
+                                                ) {
+                                                    galleryOpenedFromAdminPanel = false
+                                                    showGalleryVideoTrial = true
+                                                    drawerScope.launch { drawerState.close() }
+                                                }
+                                            }
 
                                             HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp), color = ObsidianBorder)
 
-                                            NavigationDrawerItem(
-                                                label = { Text(dLogout.label, color = RoseAlert, fontWeight = FontWeight.SemiBold) },
-                                                icon = { com.example.ui.components.SmartIconView(dLogout.imageUrl, com.example.util.resolveAppIcon(dLogout.iconKey, Icons.Filled.Logout), null, RoseAlert, Modifier.size(20.dp)) },
-                                                selected = false,
-                                                colors = drawerColors,
-                                                onClick = { drawerScope.launch { drawerState.close() }; onSignOut() },
-                                                modifier = Modifier.testTag("drawer_logout_btn")
-                                            )
+                                            ColorfulDrawerItem(
+                                                title = "Sign Out",
+                                                subtitle = "सुरक्षित लॉग आउट करें",
+                                                icon = Icons.Filled.Logout,
+                                                colorA = Color(0xFFBE123C),
+                                                colorB = Color(0xFF9F1239),
+                                                tag = "drawer_logout_btn"
+                                            ) {
+                                                drawerScope.launch { drawerState.close() }
+                                                onSignOut()
+                                            }
 
                                             Spacer(modifier = Modifier.height(14.dp))
                                         }
@@ -1230,16 +1018,8 @@ private fun SuperEduApp(
                                                     vm.selectTab(MainTab.TOOLS)
                                                 },
                                                 onOpenCustomizer = { showAppCustomizer = true },
-                                                onOpenProServices = {
-                                                    activeProModule = null
-                                                    showProServicesHub = true
-                                                },
-                                                daysLeftToExam = daysLeftToExam,
-                                                onOpenSearch = { activeRoyalScreen = "search" },
-                                                onOpenMapQuiz = { activeRoyalScreen = "map_quiz" },
-                                                onOpenFlashcards = { activeRoyalScreen = "flashcards" },
-                                                onOpenAudioRevision = { activeRoyalScreen = "audio_revision" },
-                                                onOpenCallback = { activeRoyalScreen = "callback" }
+                                                onOpenScholarship = { showScholarshipScreen = true },
+                                                officialChannels = officialChannels
                                             )
                                             MainTab.BATCHES -> BatchesScreen(
                                                 batches = batches,
@@ -1427,10 +1207,56 @@ private fun SuperEduApp(
 private fun DrawerSectionHeader(title: String) {
     Text(
         text = title,
-        fontSize = 10.sp,
+        fontSize = 10.5.sp,
         fontWeight = FontWeight.ExtraBold,
-        letterSpacing = 1.2.sp,
-        color = SaffronGold.copy(alpha = 0.8f),
-        modifier = Modifier.padding(start = 14.dp, top = 12.dp, bottom = 2.dp)
+        letterSpacing = 1.1.sp,
+        color = SaffronGold.copy(alpha = 0.9f),
+        modifier = Modifier.padding(start = 8.dp, top = 10.dp, bottom = 4.dp)
     )
+}
+
+@Composable
+private fun ColorfulDrawerItem(
+    title: String,
+    subtitle: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    colorA: Color,
+    colorB: Color,
+    tag: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = Color.Transparent,
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 3.dp)
+            .clickable(onClick = onClick)
+            .testTag(tag)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Brush.horizontalGradient(listOf(colorA, colorB)))
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color.White.copy(alpha = 0.22f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = title, tint = Color.White, modifier = Modifier.size(21.dp))
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(subtitle, color = Color.White.copy(alpha = 0.88f), fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(18.dp))
+        }
+    }
 }

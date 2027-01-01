@@ -44,8 +44,8 @@ class TrustAndScholarshipRepository(
                         id = doc.getString("id") ?: doc.id,
                         title = doc.getString("title").orEmpty(),
                         examDateLabel = doc.getString("examDateLabel").orEmpty(),
-                        durationMinutes = (doc.getLong("durationMinutes") ?: 30L).toInt(),
-                        totalMarks = (doc.getLong("totalMarks") ?: 100L).toInt(),
+                        durationMinutes = (doc.getLong("durationMinutes") ?: 20L).toInt(),
+                        totalMarks = (doc.getLong("totalMarks") ?: 10L).toInt(),
                         syllabus = doc.getString("syllabus").orEmpty(),
                         instructions = doc.getString("instructions").orEmpty(),
                         slabsText = doc.getString("slabsText").orEmpty(),
@@ -53,6 +53,19 @@ class TrustAndScholarshipRepository(
                         questionsJson = doc.getString("questionsJson") ?: "[]",
                         examOpen = doc.getBoolean("examOpen") ?: false,
                         published = doc.getBoolean("published") ?: true,
+                        regStartMillis = doc.getLong("regStartMillis") ?: 0L,
+                        regEndMillis = doc.getLong("regEndMillis") ?: 0L,
+                        admitCardReleaseMillis = doc.getLong("admitCardReleaseMillis") ?: 0L,
+                        examStartMillis = doc.getLong("examStartMillis") ?: 0L,
+                        examEndMillis = doc.getLong("examEndMillis") ?: 0L,
+                        resultReleaseMillis = doc.getLong("resultReleaseMillis") ?: 0L,
+                        feeMode = doc.getString("feeMode") ?: "FREE",
+                        feeAmount = (doc.getLong("feeAmount") ?: 50L).toInt(),
+                        upiId = doc.getString("upiId").orEmpty(),
+                        upiQrDataUrl = doc.getString("upiQrDataUrl").orEmpty(),
+                        cutoffsJson = doc.getString("cutoffsJson") ?: "{}",
+                        rewardBatchIdsCsv = doc.getString("rewardBatchIdsCsv").orEmpty(),
+                        resultPublished = doc.getBoolean("resultPublished") ?: false,
                         updatedAt = doc.getTimestamp("updatedAt")
                     )
                 }.getOrNull()
@@ -68,7 +81,7 @@ class TrustAndScholarshipRepository(
             "id" to id,
             "title" to exam.title.trim().take(160),
             "examDateLabel" to exam.examDateLabel.trim().take(120),
-            "durationMinutes" to exam.durationMinutes.coerceIn(5, 300),
+            "durationMinutes" to exam.durationMinutes.coerceIn(1, 300),
             "totalMarks" to exam.totalMarks.coerceIn(1, 1000),
             "syllabus" to exam.syllabus.trim().take(2000),
             "instructions" to exam.instructions.trim().take(3000),
@@ -77,6 +90,19 @@ class TrustAndScholarshipRepository(
             "questionsJson" to exam.questionsJson.take(195_000),
             "examOpen" to exam.examOpen,
             "published" to exam.published,
+            "regStartMillis" to exam.regStartMillis,
+            "regEndMillis" to exam.regEndMillis,
+            "admitCardReleaseMillis" to exam.admitCardReleaseMillis,
+            "examStartMillis" to exam.examStartMillis,
+            "examEndMillis" to exam.examEndMillis,
+            "resultReleaseMillis" to exam.resultReleaseMillis,
+            "feeMode" to if (exam.feeMode == "PAID") "PAID" else "FREE",
+            "feeAmount" to exam.feeAmount.coerceIn(0, 50000),
+            "upiId" to exam.upiId.trim().take(120),
+            "upiQrDataUrl" to exam.upiQrDataUrl.take(340_000),
+            "cutoffsJson" to exam.cutoffsJson.take(2000),
+            "rewardBatchIdsCsv" to exam.rewardBatchIdsCsv.take(1000),
+            "resultPublished" to exam.resultPublished,
             "updatedAt" to Timestamp.now()
         )
         db.collection("cms_scholarship_exams").document(id).set(payload).await()
@@ -114,13 +140,17 @@ class TrustAndScholarshipRepository(
                         studentUid = doc.getString("studentUid").orEmpty(),
                         fullName = doc.getString("fullName").orEmpty(),
                         fatherName = doc.getString("fatherName").orEmpty(),
+                        dob = doc.getString("dob").orEmpty(),
                         district = doc.getString("district").orEmpty(),
                         category = doc.getString("category") ?: "GEN",
                         medium = doc.getString("medium") ?: "Hindi",
                         mobileNumber = doc.getString("mobileNumber").orEmpty(),
                         photoDataUrl = doc.getString("photoDataUrl").orEmpty(),
+                        paymentScreenshotDataUrl = doc.getString("paymentScreenshotDataUrl").orEmpty(),
                         status = doc.getString("status") ?: "PENDING",
+                        applicationNumber = doc.getString("applicationNumber").orEmpty(),
                         rollNumber = doc.getString("rollNumber").orEmpty(),
+                        seatNumber = doc.getString("seatNumber").orEmpty(),
                         examSeatNote = doc.getString("examSeatNote").orEmpty(),
                         adminNote = doc.getString("adminNote").orEmpty(),
                         createdAt = doc.getTimestamp("createdAt"),
@@ -137,16 +167,19 @@ class TrustAndScholarshipRepository(
         examId: String,
         fullName: String,
         fatherName: String,
+        dob: String,
         district: String,
         category: String,
         medium: String,
         mobileNumber: String,
-        photoDataUrl: String
+        photoDataUrl: String,
+        paymentScreenshotDataUrl: String
     ): Result<Unit> = runCatching {
         val uid = currentUid() ?: error("Please sign in first.")
         val cleanMobile = mobileNumber.filter { it.isDigit() || it == '+' }
-        require(fullName.isNotBlank() && fatherName.isNotBlank()) { "Full name and father's name are required." }
-        require(cleanMobile.length in 8..20) { "Enter a valid mobile number for verification." }
+        require(fullName.isNotBlank() && fatherName.isNotBlank()) { "Name and father's name are required." }
+        require(dob.isNotBlank()) { "Date of Birth (DOB) is required." }
+        require(cleanMobile.length in 8..20) { "Enter a valid mobile number." }
         val id = sanitizeId("reg_${examId}_${uid.take(12)}")
         val now = Timestamp.now()
         val payload = hashMapOf<String, Any>(
@@ -155,13 +188,17 @@ class TrustAndScholarshipRepository(
             "studentUid" to uid,
             "fullName" to fullName.trim().take(100),
             "fatherName" to fatherName.trim().take(100),
+            "dob" to dob.trim().take(24),
             "district" to district.trim().take(80),
             "category" to category.trim().ifBlank { "GEN" }.take(24),
             "medium" to medium.trim().ifBlank { "Hindi" }.take(24),
             "mobileNumber" to cleanMobile.take(20),
             "photoDataUrl" to photoDataUrl.take(340_000),
+            "paymentScreenshotDataUrl" to paymentScreenshotDataUrl.take(340_000),
             "status" to "PENDING",
+            "applicationNumber" to "",
             "rollNumber" to "",
+            "seatNumber" to "",
             "examSeatNote" to "",
             "adminNote" to "",
             "createdAt" to now,
@@ -171,32 +208,66 @@ class TrustAndScholarshipRepository(
     }
 
     suspend fun reviewRegistration(
-        regId: String,
+        reg: ScholarshipRegistration,
         status: String,
-        rollNumber: String,
-        examSeatNote: String,
-        adminNote: String
-    ): Result<Unit> = runCatching {
+        customAppNo: String = "",
+        customRollNo: String = "",
+        customSeatNo: String = "",
+        examSeatNote: String = "",
+        adminNote: String = ""
+    ): Result<Triple<String, String, String>> = runCatching {
         val safeStatus = when (status.uppercase()) {
             "APPROVED", "REJECTED", "PENDING" -> status.uppercase()
             else -> "PENDING"
         }
-        val finalRoll = if (safeStatus == "APPROVED" && rollNumber.isBlank()) {
-            "SRS-2026-${(System.currentTimeMillis() % 9000L + 1000L)}"
-        } else rollNumber.trim().take(40)
-        db.collection("scholarship_registrations").document(sanitizeId(regId)).update(
+        val seed = (System.currentTimeMillis() % 9000L + 1000L)
+        val finalApp = if (safeStatus == "APPROVED") {
+            customAppNo.trim().ifBlank { reg.applicationNumber.ifBlank { "APP-2026-$seed" } }.take(40)
+        } else reg.applicationNumber
+        val finalRoll = if (safeStatus == "APPROVED") {
+            customRollNo.trim().ifBlank { reg.rollNumber.ifBlank { "SRS-$seed" } }.take(40)
+        } else reg.rollNumber
+        val finalSeat = if (safeStatus == "APPROVED") {
+            customSeatNo.trim().ifBlank { reg.seatNumber.ifBlank { "SEAT-${(seed % 900) + 100}" } }.take(40)
+        } else reg.seatNumber
+
+        db.collection("scholarship_registrations").document(sanitizeId(reg.id)).update(
             mapOf(
                 "status" to safeStatus,
+                "applicationNumber" to finalApp,
                 "rollNumber" to finalRoll,
+                "seatNumber" to finalSeat,
                 "examSeatNote" to examSeatNote.trim().take(160),
                 "adminNote" to adminNote.trim().take(400),
                 "updatedAt" to Timestamp.now()
             )
         ).await()
+
+        // Send targeted personal notification to this specific student!
+        if (reg.studentUid.isNotBlank() && (safeStatus == "APPROVED" || safeStatus == "REJECTED")) {
+            val nid = sanitizeId("p_${reg.id}_${safeStatus.lowercase()}_${System.currentTimeMillis() % 10000}")
+            val nTitle = if (safeStatus == "APPROVED") "Scholarship Approved!" else "Scholarship Form Rejected"
+            val nMsg = if (safeStatus == "APPROVED") {
+                "Congrats ${reg.fullName}! App No: $finalApp | Roll No: $finalRoll | Seat No: $finalSeat. Download Admit Card when released."
+            } else {
+                "Your form needs attention. ${adminNote.ifBlank { "Please contact coaching admin." }}"
+            }
+            db.collection("personal_notifications").document(nid).set(
+                hashMapOf(
+                    "id" to nid,
+                    "targetUid" to reg.studentUid,
+                    "title" to nTitle.take(160),
+                    "message" to nMsg.take(1000),
+                    "category" to "Scholarship",
+                    "createdAt" to Timestamp.now()
+                )
+            ).await()
+        }
+        Triple(finalApp, finalRoll, finalSeat)
     }
 
     // -------------------------------------------------------------------------
-    // Public Non-PII Scholarship Merit List & Attempts
+    // Public Non-PII Scholarship Results & Attempts
     // -------------------------------------------------------------------------
     fun observeAttempts(): Flow<List<ScholarshipAttempt>> = callbackFlow {
         val listener = db.collection("scholarship_attempts")
@@ -211,14 +282,18 @@ class TrustAndScholarshipRepository(
                             id = doc.getString("id") ?: doc.id,
                             examId = doc.getString("examId").orEmpty(),
                             studentUid = doc.getString("studentUid").orEmpty(),
+                            applicationNumber = doc.getString("applicationNumber").orEmpty(),
                             rollNumber = doc.getString("rollNumber").orEmpty(),
+                            seatNumber = doc.getString("seatNumber").orEmpty(),
+                            category = doc.getString("category") ?: "GEN",
                             displayName = doc.getString("displayName").orEmpty(),
                             district = doc.getString("district").orEmpty(),
                             score = (doc.getLong("score") ?: 0L).toInt(),
-                            totalMarks = (doc.getLong("totalMarks") ?: 100L).toInt(),
+                            totalMarks = (doc.getLong("totalMarks") ?: 10L).toInt(),
                             accuracyPct = (doc.getLong("accuracyPct") ?: 0L).toInt(),
                             waiverLabel = doc.getString("waiverLabel").orEmpty(),
                             waiverCouponHint = doc.getString("waiverCouponHint").orEmpty(),
+                            claimedCourseIdsCsv = doc.getString("claimedCourseIdsCsv").orEmpty(),
                             submittedAt = doc.getTimestamp("submittedAt")
                         )
                     }.getOrNull()
@@ -235,7 +310,10 @@ class TrustAndScholarshipRepository(
             "id" to id,
             "examId" to attempt.examId.take(80),
             "studentUid" to uid,
+            "applicationNumber" to attempt.applicationNumber.take(40),
             "rollNumber" to attempt.rollNumber.take(40),
+            "seatNumber" to attempt.seatNumber.take(40),
+            "category" to attempt.category.ifBlank { "GEN" }.take(24),
             "displayName" to attempt.displayName.trim().ifBlank { "RAS Aspirant" }.take(100),
             "district" to attempt.district.trim().take(80),
             "score" to attempt.score.coerceIn(0, 2000),
@@ -243,9 +321,119 @@ class TrustAndScholarshipRepository(
             "accuracyPct" to attempt.accuracyPct.coerceIn(0, 100),
             "waiverLabel" to attempt.waiverLabel.take(80),
             "waiverCouponHint" to attempt.waiverCouponHint.take(40),
+            "claimedCourseIdsCsv" to attempt.claimedCourseIdsCsv.take(1000),
             "submittedAt" to Timestamp.now()
         )
         db.collection("scholarship_attempts").document(id).set(payload).await()
+    }
+
+    suspend fun markCoursesClaimed(attemptId: String, courseIdsCsv: String): Result<Unit> = runCatching {
+        db.collection("scholarship_attempts").document(sanitizeId(attemptId)).update(
+            mapOf(
+                "claimedCourseIdsCsv" to courseIdsCsv.take(1000),
+                "waiverLabel" to "Free Course Claimed"
+            )
+        ).await()
+    }
+
+    // -------------------------------------------------------------------------
+    // Official Channels (Bottom of Home Screen)
+    // -------------------------------------------------------------------------
+    fun observeOfficialChannels(isAdmin: Boolean): Flow<List<OfficialChannel>> = callbackFlow {
+        val base = db.collection("cms_official_channels")
+        val query = if (isAdmin) base else base.whereEqualTo("published", true)
+        val listener = query.addSnapshotListener { snap, err ->
+            if (err != null) {
+                trySend(emptyList())
+                return@addSnapshotListener
+            }
+            val list = snap?.documents?.mapNotNull { doc ->
+                runCatching {
+                    OfficialChannel(
+                        id = doc.getString("id") ?: doc.id,
+                        title = doc.getString("title").orEmpty(),
+                        platform = doc.getString("platform") ?: "TELEGRAM",
+                        url = doc.getString("url").orEmpty(),
+                        customIconDataUrl = doc.getString("customIconDataUrl").orEmpty(),
+                        orderIndex = (doc.getLong("orderIndex") ?: 0L).toInt(),
+                        published = doc.getBoolean("published") ?: true,
+                        updatedAt = doc.getTimestamp("updatedAt")
+                    )
+                }.getOrNull()
+            }.orEmpty().sortedBy { it.orderIndex }
+            trySend(list)
+        }
+        awaitClose { listener.remove() }
+    }
+
+    suspend fun upsertOfficialChannel(ch: OfficialChannel): Result<Unit> = runCatching {
+        val id = sanitizeId(ch.id.ifBlank { "ch_${System.currentTimeMillis()}" })
+        val payload = hashMapOf<String, Any>(
+            "id" to id,
+            "title" to ch.title.trim().take(80),
+            "platform" to ch.platform.uppercase().take(24),
+            "url" to ch.url.trim().take(500),
+            "customIconDataUrl" to ch.customIconDataUrl.take(240_000),
+            "orderIndex" to ch.orderIndex,
+            "published" to ch.published,
+            "updatedAt" to Timestamp.now()
+        )
+        db.collection("cms_official_channels").document(id).set(payload).await()
+    }
+
+    suspend fun deleteOfficialChannel(id: String): Result<Unit> = runCatching {
+        db.collection("cms_official_channels").document(sanitizeId(id)).delete().await()
+    }
+
+    // -------------------------------------------------------------------------
+    // Personal Notifications (Owner + Admin)
+    // -------------------------------------------------------------------------
+    fun observePersonalNotifications(): Flow<List<PersonalNotification>> = callbackFlow {
+        val uid = currentUid()
+        if (uid == null) {
+            trySend(emptyList())
+            close()
+            return@callbackFlow
+        }
+        val listener = db.collection("personal_notifications")
+            .whereEqualTo("targetUid", uid)
+            .addSnapshotListener { snap, err ->
+                if (err != null) {
+                    trySend(emptyList())
+                    return@addSnapshotListener
+                }
+                val list = snap?.documents?.mapNotNull { doc ->
+                    runCatching {
+                        PersonalNotification(
+                            id = doc.getString("id") ?: doc.id,
+                            targetUid = doc.getString("targetUid").orEmpty(),
+                            title = doc.getString("title").orEmpty(),
+                            message = doc.getString("message").orEmpty(),
+                            category = doc.getString("category") ?: "Scholarship",
+                            createdAt = doc.getTimestamp("createdAt")
+                        )
+                    }.getOrNull()
+                }.orEmpty().sortedByDescending { it.createdAt?.seconds ?: 0L }
+                trySend(list)
+            }
+        awaitClose { listener.remove() }
+    }
+
+    suspend fun publishBroadcastAlert(title: String, message: String): Result<Unit> = runCatching {
+        val id = sanitizeId("bc_${System.currentTimeMillis()}")
+        db.collection("cms_notifications").document(id).set(
+            hashMapOf(
+                "id" to id,
+                "title" to title.trim().take(140),
+                "message" to message.trim().take(800),
+                "category" to "Scholarship",
+                "imageUrl" to "",
+                "linkUrl" to "",
+                "notifType" to "instant",
+                "published" to true,
+                "createdAt" to Timestamp.now()
+            )
+        ).await()
     }
 
     // -------------------------------------------------------------------------
@@ -432,7 +620,7 @@ class TrustAndScholarshipRepository(
                         telegramUrl = doc.getString("telegramUrl").orEmpty(),
                         youtubeUrl = doc.getString("youtubeUrl").orEmpty(),
                         instagramUrl = doc.getString("instagramUrl").orEmpty(),
-                        websiteUrl = doc.getString("websiteUrl") ?: "https://rasrajasthan.com",
+                        websiteUrl = doc.getString("websiteUrl") ?: "https://smartstudyraj.netlify.app",
                         helplinePhone = doc.getString("helplinePhone").orEmpty(),
                         supportEmail = doc.getString("supportEmail") ?: "mohitkansana82@gmail.com",
                         updatedAt = doc.getTimestamp("updatedAt")
@@ -449,7 +637,7 @@ class TrustAndScholarshipRepository(
             "telegramUrl" to cfg.telegramUrl.trim().take(500),
             "youtubeUrl" to cfg.youtubeUrl.trim().take(500),
             "instagramUrl" to cfg.instagramUrl.trim().take(500),
-            "websiteUrl" to cfg.websiteUrl.trim().ifBlank { "https://rasrajasthan.com" }.take(500),
+            "websiteUrl" to cfg.websiteUrl.trim().ifBlank { "https://smartstudyraj.netlify.app" }.take(500),
             "helplinePhone" to cfg.helplinePhone.trim().take(40),
             "supportEmail" to cfg.supportEmail.trim().take(120),
             "updatedAt" to Timestamp.now()

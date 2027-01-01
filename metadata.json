@@ -1,6 +1,6 @@
 {
-  "name": "SUPER RAS RAJASTHAN",
-  "description": "SUPER RAS RAJASTHAN — Royal Rajasthani exam prep app with continuous 50-fact Rajasthan slider, Gemini Red-Pen RAS Mains answer checker & scorecards, live Gemini flowcharts & pie charts, 3 crystal-clear YouTube + Drive PDF players, Pink OMR studio, and Admin CMS.",
+  "name": "Super RAS Rajasthan",
+  "description": "Super RAS Rajasthan — RPSC RAS Pre & Mains prep app with 50-fact Rajasthan slider, Red-Pen Mains copy checker, flowcharts, OMR studio, Scholarship Exam Portal with Admit Card & Merit List, and Official Channels.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

@@ -474,7 +474,7 @@ fun PrivacyAndTermsScreen(
     onBack: () -> Unit
 ) {
     val email = supportEmail.ifBlank { "mohitkansana82@gmail.com" }
-    val site = websiteUrl.ifBlank { "https://rasrajasthan.com" }
+    val site = websiteUrl.ifBlank { "https://smartstudyraj.netlify.app" }
     Column(modifier = Modifier.fillMaxSize().background(ObsidianCanvas).windowInsetsPadding(WindowInsets.safeDrawing)) {
         ProTopBar("Privacy Policy & Terms", "Google Play compliant disclosures", onBack)
 
@@ -482,19 +482,19 @@ fun PrivacyAndTermsScreen(
             item {
                 PolicyCard(
                     "1. Data We Collect & Why",
-                    "• Google Sign-In profile (name, email, photo) to keep your study progress synced securely.\n• Quiz scores, syllabus progress, and XP for your personal dashboard and non-PII public leaderboard.\n• Scholarship Form details (including private mobile number and optional passport photo) stored strictly for Admin verification — NEVER exposed publicly."
+                    "• Google Sign-In profile (name, email, photo) to keep your study progress synced securely.\n• Quiz scores, syllabus progress, and XP for your personal dashboard and non-PII public leaderboard.\n• Scholarship Form details (including private mobile number, DOB, payment screenshot, and optional passport photo) stored strictly for Admin verification — NEVER exposed publicly."
                 )
             }
             item {
                 PolicyCard(
                     "2. Device Permissions & Safety",
-                    "• Zero broad storage access: photos are chosen only via Android's official Photo Picker.\n• Notifications are optional and used for live class reminders and coaching alerts.\n• Handwritten PDF notes stay safely inside private app storage."
+                    "• Zero broad storage access and zero microphone permissions: photos are chosen only via Android's official Photo Picker.\n• Notifications are optional and used for live class reminders, scholarship approvals, and result alerts.\n• Handwritten PDF notes stay safely inside private app storage."
                 )
             }
             item {
                 PolicyCard(
                     "3. Terms of Service & Fee Policy",
-                    "• All course materials, PDFs, mock tests, and scholarship ranks are for enrolled aspirants' personal study.\n• Fee waivers earned via Scholarship Exams apply per Admin-verified receipt policy. Offline/UPI submissions are verified manually before issuing official receipt numbers."
+                    "• All course materials, PDFs, mock tests, and scholarship ranks are for enrolled aspirants' personal study.\n• Free course rewards earned via Scholarship Exams apply strictly per Admin-published category cut-off rules. Paid UPI submissions are verified manually before approval."
                 )
             }
             item {
@@ -506,7 +506,7 @@ fun PrivacyAndTermsScreen(
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.VerifiedUser, contentDescription = null, tint = EmeraldNeon)
-                    Text("SUPER RAS RAJASTHAN • Verified Privacy Disclosure", color = EmeraldNeon, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text("Super RAS Rajasthan • Verified Privacy Disclosure", color = EmeraldNeon, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 }
             }
         }

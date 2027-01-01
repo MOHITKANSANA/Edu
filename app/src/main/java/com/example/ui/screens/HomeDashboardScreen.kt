@@ -68,6 +68,12 @@ import kotlin.math.cos
 import kotlin.math.sin
 import org.json.JSONObject
 
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.ui.graphics.asImageBitmap
+import com.example.data.cloud.OfficialChannel
+import com.example.util.WebPortalExporter
+
 @Composable
 fun HomeDashboardScreen(
     userName: String,
@@ -108,13 +114,8 @@ fun HomeDashboardScreen(
     onOpenCurrentAffairs: () -> Unit = {},
     onOpenFlowcharts: () -> Unit = {},
     onOpenCustomizer: (() -> Unit)? = null,
-    onOpenProServices: () -> Unit = {},
-    daysLeftToExam: Long = 90L,
-    onOpenSearch: () -> Unit = {},
-    onOpenMapQuiz: () -> Unit = {},
-    onOpenFlashcards: () -> Unit = {},
-    onOpenAudioRevision: () -> Unit = {},
-    onOpenCallback: () -> Unit = {}
+    onOpenScholarship: () -> Unit = {},
+    officialChannels: List<OfficialChannel> = emptyList()
 ) {
     val ext = LocalSuperEduColors.current
     var showEditHomeDialog by remember { mutableStateOf(false) }
@@ -394,37 +395,6 @@ fun HomeDashboardScreen(
             }
         }
 
-        // Global Smart Search Pill
-        item {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = ObsidianSurface,
-                border = BorderStroke(1.dp, ObsidianBorder),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 50.dp)
-                    .clickable { onOpenSearch() }
-                    .testTag("home_global_search_pill")
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Icon(Icons.Filled.Search, contentDescription = "Global Search", tint = SaffronGold, modifier = Modifier.size(20.dp))
-                    Text(
-                        text = "Search batches, PDFs, PYQs, MCQs & Toppers...",
-                        color = ObsidianTextSecondary,
-                        fontSize = 13.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Icon(Icons.Filled.Tune, contentDescription = null, tint = SaffronGold.copy(alpha = 0.7f), modifier = Modifier.size(18.dp))
-                }
-            }
-        }
-
         // Calm Announcement Strip (Admin editable across all devices!)
         if (announcementText.isNotBlank() || !homeConfig?.heroTitle.isNullOrBlank()) {
             item {
@@ -478,120 +448,7 @@ fun HomeDashboardScreen(
             }
         }
 
-        // Continue Learning & Live Exam Countdown Strip (Royal Minimal Navy & Gold)
-        item {
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = homeDarkCardBg,
-                border = BorderStroke(1.dp, SaffronGold.copy(alpha = 0.35f)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        // Countdown Pill
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(SaffronGold.copy(alpha = 0.14f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(Icons.Filled.Timer, contentDescription = "Exam Countdown", tint = SaffronGold, modifier = Modifier.size(22.dp))
-                            }
-                            Column {
-                                Text(
-                                    text = "$daysLeftToExam Days Left",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = ObsidianTextPrimary,
-                                    fontWeight = FontWeight.ExtraBold
-                                )
-                                Text(
-                                    text = "Streak ${stats.streakDays}d • ${stats.xpPoints} XP",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = ObsidianTextSecondary,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-
-                        // Daily Target Ring
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            DailyTargetRing(completedMinutes = stats.todayMinutes, goalMinutes = stats.dailyGoalMinutes, size = 44.dp)
-                            Column {
-                                Text(
-                                    text = "${stats.todayMinutes}/${stats.dailyGoalMinutes}m",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = ObsidianTextPrimary,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(heroSubtitleText, style = MaterialTheme.typography.labelSmall, color = ObsidianTextSecondary, maxLines = 1)
-                            }
-                        }
-                    }
-
-                    if (liveLecture != null) {
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = ObsidianSurface,
-                            border = BorderStroke(1.dp, ObsidianBorder),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onJoinLiveClass(liveLecture) }
-                                .testTag("home_continue_learning_card")
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier.size(34.dp).clip(CircleShape).background(SaffronGold.copy(alpha = 0.16f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(Icons.Filled.PlayArrow, contentDescription = "Resume Lecture", tint = SaffronGold, modifier = Modifier.size(20.dp))
-                                }
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = if (liveLecture.isLive) "LIVE NOW • CONTINUE" else "CONTINUE LEARNING",
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = if (liveLecture.isLive) RoseAlert else SaffronGold
-                                    )
-                                    Text(
-                                        text = liveLecture.title,
-                                        color = ObsidianTextPrimary,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                Text(
-                                    text = "Resume",
-                                    color = Color(0xFF091022),
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(SaffronGold)
-                                        .padding(horizontal = 10.dp, vertical = 5.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Unstoppable Continuous 10-Second 50-Fact Rajasthan Heritage & GK Slider with Rainbow Glow Border
+        // Unstoppable Continuous 10-Second 50-Fact Rajasthan Heritage & GK Slider
         item {
             val effectiveSlides = remember(rajasthanSlides) {
                 rajasthanSlides.ifEmpty { RajasthanFactsSeed.all50Slides() }
@@ -602,91 +459,6 @@ fun HomeDashboardScreen(
                 glowColor1 = glowColor1,
                 glowColor2 = glowColor2
             )
-        }
-
-        // Quick Discovery Row (New Interactive Learning Modes)
-        item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                QuickDiscoveryPill("Map Quiz", Icons.Filled.Map, SaffronGold, "home_chip_map_quiz", onOpenMapQuiz)
-                QuickDiscoveryPill("Flashcards", Icons.Filled.Style, ElectricCyan, "home_chip_flashcards", onOpenFlashcards)
-                QuickDiscoveryPill("Audio Revision", Icons.Filled.Headphones, EmeraldNeon, "home_chip_audio_rev", onOpenAudioRevision)
-                QuickDiscoveryPill("Callback", Icons.Filled.SupportAgent, WarmGold, "home_chip_callback", onOpenCallback)
-            }
-        }
-
-        // Pro Coaching Services Hub Entry Banner
-        item {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(
-                        Brush.linearGradient(
-                            listOf(Color(0xFF142142), Color(0xFF0E1730), Color(0xFF1A254B))
-                        )
-                    )
-                    .border(
-                        1.dp,
-                        SaffronGold.copy(alpha = 0.50f),
-                        RoundedCornerShape(20.dp)
-                    )
-                    .clickable { onOpenProServices() }
-                    .testTag("home_pro_services_banner")
-                    .padding(horizontal = 16.dp, vertical = 14.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(SaffronGold.copy(alpha = 0.16f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.WorkspacePremium,
-                            contentDescription = "Pro Coaching Suite",
-                            tint = SaffronGold,
-                            modifier = Modifier.size(26.dp)
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Pro Coaching & Scholarship",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = ObsidianTextPrimary
-                        )
-                        Text(
-                            text = "Admit Card • Toppers Copy • PYQs • Rank • Support",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = ObsidianTextSecondary,
-                            maxLines = 1
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(SaffronGold)
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
-                    ) {
-                        Text(
-                            text = "OPEN",
-                            color = Color(0xFF091022),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                    }
-                }
-            }
         }
 
         // Bento-Grid Feature Hub Header
@@ -788,6 +560,167 @@ fun HomeDashboardScreen(
                                 shimmerSweep = shimmerSweep,
                                 modifier = Modifier.weight(1f)
                             )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Bottom Feature 1: Colorful Scholarship Exam Portal Belt
+        item {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(
+                        Brush.linearGradient(
+                            listOf(Color(0xFFEA580C), Color(0xFFD97706), Color(0xFF1D4ED8))
+                        )
+                    )
+                    .border(1.2.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(22.dp))
+                    .clickable(onClick = onOpenScholarship)
+                    .testTag("home_scholarship_belt_card")
+                    .padding(horizontal = 16.dp, vertical = 16.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(50.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color.White.copy(alpha = 0.22f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.WorkspacePremium,
+                            contentDescription = "Scholarship Exam Portal",
+                            tint = Color.White,
+                            modifier = Modifier.size(30.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "स्कॉलरशिप परीक्षा पोर्टल",
+                            fontFamily = DevanagariFontFamily,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color.White
+                        )
+                        Text(
+                            text = "रजिस्ट्रेशन • एडमिट कार्ड • लाइव टेस्ट • रिजल्ट व फ्री कोर्स",
+                            fontFamily = DevanagariFontFamily,
+                            fontSize = 11.sp,
+                            color = Color.White.copy(alpha = 0.92f),
+                            maxLines = 2
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color.White
+                    ) {
+                        Text(
+                            text = "OPEN",
+                            color = Color(0xFF1E3A8A),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Bottom Feature 2: Official Channels Row (Admin CMS: Telegram, YouTube, WhatsApp, Instagram, Custom)
+        if (officialChannels.isNotEmpty()) {
+            item {
+                val context = LocalContext.current
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Filled.Campaign, contentDescription = null, tint = SaffronGold, modifier = Modifier.size(20.dp))
+                        Text(
+                            text = "हमारे ऑफिशियल चैनल",
+                            fontFamily = DevanagariFontFamily,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = ObsidianTextPrimary
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        officialChannels.forEach { ch ->
+                            val (bgA, bgB, fallbackIcon) = when (ch.platform.uppercase()) {
+                                "TELEGRAM" -> Triple(Color(0xFF0088CC), Color(0xFF0284C7), Icons.Filled.Send)
+                                "YOUTUBE" -> Triple(Color(0xFFDC2626), Color(0xFF991B1B), Icons.Filled.PlayArrow)
+                                "WHATSAPP" -> Triple(Color(0xFF16A34A), Color(0xFF15803D), Icons.Filled.Forum)
+                                "INSTAGRAM" -> Triple(Color(0xFFEC4899), Color(0xFF7C3AED), Icons.Filled.CameraAlt)
+                                else -> Triple(Color(0xFFD97706), Color(0xFFB45309), Icons.Filled.Public)
+                            }
+                            val customBmp = remember(ch.customIconDataUrl) {
+                                WebPortalExporter.decodeDataUrlBitmap(ch.customIconDataUrl)
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(18.dp),
+                                color = Color.Transparent,
+                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
+                                modifier = Modifier
+                                    .widthIn(min = 128.dp)
+                                    .heightIn(min = 60.dp)
+                                    .clickable {
+                                        val safeUrl = ch.url.trim()
+                                        if (safeUrl.startsWith("https://", ignoreCase = true) || safeUrl.startsWith("http://", ignoreCase = true)) {
+                                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(safeUrl))) }
+                                        }
+                                    }
+                                    .testTag("home_official_channel_${ch.platform.lowercase()}")
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .background(Brush.linearGradient(listOf(bgA, bgB)))
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.White.copy(alpha = 0.22f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (customBmp != null) {
+                                            Image(
+                                                bitmap = customBmp.asImageBitmap(),
+                                                contentDescription = ch.title,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize().clip(CircleShape)
+                                            )
+                                        } else {
+                                            Icon(fallbackIcon, contentDescription = ch.title, tint = Color.White, modifier = Modifier.size(20.dp))
+                                        }
+                                    }
+                                    Column {
+                                        Text(
+                                            text = ch.title.ifBlank { ch.platform },
+                                            color = Color.White,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 12.5.sp,
+                                            maxLines = 1
+                                        )
+                                        Text(
+                                            text = "Join Now ›",
+                                            color = Color.White.copy(alpha = 0.88f),
+                                            fontSize = 10.sp
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }

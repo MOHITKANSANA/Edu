@@ -2,6 +2,8 @@ package com.example.viewmodel
 
 import android.content.Context
 import com.example.data.cloud.CommunityConfig
+import com.example.data.cloud.OfficialChannel
+import com.example.data.cloud.PersonalNotification
 import com.example.data.cloud.PyqPaper
 import com.example.data.cloud.ScholarshipAttempt
 import com.example.data.cloud.ScholarshipExam
@@ -67,6 +69,12 @@ class TrustAndScholarshipController(
     private val _dailyQuizStreak = MutableStateFlow(prefs.getInt("streak", 0))
     val dailyQuizStreak: StateFlow<Int> = _dailyQuizStreak.asStateFlow()
 
+    private val _officialChannels = MutableStateFlow<List<OfficialChannel>>(emptyList())
+    val officialChannels: StateFlow<List<OfficialChannel>> = _officialChannels.asStateFlow()
+
+    private val _personalNotifications = MutableStateFlow<List<PersonalNotification>>(emptyList())
+    val personalNotifications: StateFlow<List<PersonalNotification>> = _personalNotifications.asStateFlow()
+
     private fun todayKey(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
 
     private fun isDailyDoneToday(): Boolean = prefs.getString("last_date", "") == todayKey()
@@ -75,6 +83,8 @@ class TrustAndScholarshipController(
         scope.launch { repo.observeScholarshipExams(isAdmin).collect { _exams.value = it } }
         scope.launch { repo.observeRegistrations(isAdmin).collect { _registrations.value = it } }
         scope.launch { repo.observeAttempts().collect { _attempts.value = it } }
+        scope.launch { repo.observeOfficialChannels(isAdmin).collect { _officialChannels.value = it } }
+        scope.launch { repo.observePersonalNotifications().collect { _personalNotifications.value = it } }
         scope.launch { repo.observePyqPapers(isAdmin).collect { _pyqPapers.value = it } }
         scope.launch { repo.observeToppersCopies(isAdmin).collect { _toppersCopies.value = it } }
         scope.launch { repo.observeTestimonials(isAdmin).collect { _testimonials.value = it } }
@@ -100,11 +110,23 @@ class TrustAndScholarshipController(
     }
 
     // --- Scholarship Exams ---
-    fun saveScholarshipExam(exam: ScholarshipExam) {
+    fun saveScholarshipExam(exam: ScholarshipExam, notifyAll: Boolean = false) {
         scope.launch {
             _busy.value = true
             repo.upsertScholarshipExam(exam)
-                .onSuccess { onToast("Scholarship exam saved") }
+                .onSuccess {
+                    if (notifyAll) {
+                        repo.publishBroadcastAlert(
+                            title = if (exam.resultPublished) "Scholarship Result Declared!" else "Scholarship Update: ${exam.title}",
+                            message = if (exam.resultPublished) {
+                                "Result aur Category Cut-off jaari ho chuke hain! Apna Roll No. aur Seat No. daalkar result check karein."
+                            } else {
+                                "Naya Scholarship schedule/update live hai. Scholarship Portal mein jaakar check karein."
+                            }
+                        )
+                    }
+                    onToast("Scholarship exam saved" + if (notifyAll) " & notified all!" else "")
+                }
                 .onFailure { onToast(it.localizedMessage ?: "Failed to save exam") }
             _busy.value = false
         }
@@ -123,43 +145,87 @@ class TrustAndScholarshipController(
         examId: String,
         fullName: String,
         fatherName: String,
+        dob: String,
         district: String,
         category: String,
         medium: String,
         mobileNumber: String,
-        photoDataUrl: String
+        photoDataUrl: String,
+        paymentScreenshotDataUrl: String
     ) {
         scope.launch {
             _busy.value = true
-            repo.submitRegistration(examId, fullName, fatherName, district, category, medium, mobileNumber, photoDataUrl)
-                .onSuccess { onToast("Form submitted! Waiting for Admin approval to unlock Admit Card.") }
+            repo.submitRegistration(examId, fullName, fatherName, dob, district, category, medium, mobileNumber, photoDataUrl, paymentScreenshotDataUrl)
+                .onSuccess { onToast("Form submitted! Admin approval ke baad Application/Roll/Seat No. milega.") }
                 .onFailure { onToast(it.localizedMessage ?: "Registration failed") }
             _busy.value = false
         }
     }
 
-    fun reviewRegistration(regId: String, status: String, rollNumber: String, examSeatNote: String, adminNote: String) {
+    fun reviewRegistration(
+        reg: ScholarshipRegistration,
+        status: String,
+        appNo: String = "",
+        rollNo: String = "",
+        seatNo: String = "",
+        examSeatNote: String = "",
+        adminNote: String = ""
+    ) {
         scope.launch {
             _busy.value = true
-            repo.reviewRegistration(regId, status, rollNumber, examSeatNote, adminNote)
-                .onSuccess { onToast(if (status == "APPROVED") "Approved & Admit Card unlocked!" else "Updated to $status") }
+            repo.reviewRegistration(reg, status, appNo, rollNo, seatNo, examSeatNote, adminNote)
+                .onSuccess { (a, r, s) ->
+                    onToast(if (status == "APPROVED") "Approved! App:$a | Roll:$r | Seat:$s" else "Updated to $status & student notified")
+                }
                 .onFailure { onToast(it.localizedMessage ?: "Update failed") }
             _busy.value = false
         }
     }
 
-    // --- Exam Attempt ---
+    // --- Exam Attempt & Free Course Claim ---
     fun submitScholarshipAttempt(attempt: ScholarshipAttempt, onDone: (ScholarshipAttempt) -> Unit) {
         scope.launch {
             _busy.value = true
             repo.submitAttempt(attempt)
                 .onSuccess {
                     onRewardXp(50, 15)
-                    onToast("Exam submitted! Rank Card ready (+50 XP)")
+                    onToast("Test submitted! Result declare hone par Rank & Cut-off dikhega.")
                     onDone(attempt)
                 }
                 .onFailure { onToast(it.localizedMessage ?: "Submission failed") }
             _busy.value = false
+        }
+    }
+
+    fun claimFreeCourses(attemptId: String, courseIds: List<String>, onSuccess: () -> Unit) {
+        scope.launch {
+            _busy.value = true
+            repo.markCoursesClaimed(attemptId, courseIds.joinToString(","))
+                .onSuccess {
+                    onToast("${courseIds.size} free course(s) unlocked!")
+                    onSuccess()
+                }
+                .onFailure { onToast(it.localizedMessage ?: "Claim failed") }
+            _busy.value = false
+        }
+    }
+
+    // --- Official Channels ---
+    fun saveOfficialChannel(ch: OfficialChannel) {
+        scope.launch {
+            _busy.value = true
+            repo.upsertOfficialChannel(ch)
+                .onSuccess { onToast("Official channel saved!") }
+                .onFailure { onToast(it.localizedMessage ?: "Save failed") }
+            _busy.value = false
+        }
+    }
+
+    fun deleteOfficialChannel(id: String) {
+        scope.launch {
+            repo.deleteOfficialChannel(id)
+                .onSuccess { onToast("Channel deleted") }
+                .onFailure { onToast(it.localizedMessage ?: "Delete failed") }
         }
     }
 
@@ -233,7 +299,7 @@ class TrustAndScholarshipController(
         }
     }
 
-    fun checkDomainAssetLinks(domain: String = "rasrajasthan.com") {
+    fun checkDomainAssetLinks(domain: String = "smartstudyraj.netlify.app") {
         scope.launch {
             _busy.value = true
             _domainResult.value = WebPortalExporter.verifyAssetLinksLive(context, domain)

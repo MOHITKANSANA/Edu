@@ -266,13 +266,9 @@ fun AdminPanelScreen(
                     "Broadcast (${notifications.size})",
                     "Chat ($totalChats)",
                     "DB Backup",
-                    "Analytics",
-                    "Timetable",
-                    "Fees & Coupons",
-                    "Support Desk",
                     "Scholarship",
-                    "Web & Trust",
-                    "Callbacks"
+                    "Channels",
+                    "Web & Trust"
                 ).forEachIndexed { idx, label ->
                     Tab(selected = activeTab == idx, onClick = {
                         activeTab = idx
@@ -329,13 +325,9 @@ fun AdminPanelScreen(
                 10 -> AdminBroadcastTab(notifications, onSendBroadcast, onDeleteNotification)
                 11 -> AdminChatModerationTab(cloudChatMessages, localChatMessages, onDeleteCloudChat, onDeleteLocalChat)
                 12 -> AdminBackupTab(backupJson, onGetExportJson, onImportJson, onResetData)
-                13 -> AdminAnalyticsTab(cloudUsers, proController)
-                14 -> AdminTimetableTab(proController)
-                15 -> AdminFeesCouponsTab(proController)
-                16 -> AdminSupportTicketsTab(proController)
-                17 -> AdminScholarshipDeskTab(trustController)
-                18 -> AdminWebTrustPortalTab(trustController)
-                else -> AdminCallbacksTab()
+                13 -> AdminScholarshipDeskTab(trustController, batches)
+                14 -> AdminOfficialChannelsTab(trustController)
+                else -> AdminWebTrustPortalTab(trustController)
             }
         }
     }

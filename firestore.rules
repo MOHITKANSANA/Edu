@@ -1043,85 +1043,105 @@ service cloud.firestore {
 
       allow create, update: if isValidId(examId) &&
                                isAdmin() &&
-                               incoming().keys().hasAll(['id', 'title', 'examDateLabel', 'durationMinutes', 'totalMarks', 'syllabus', 'instructions', 'slabsText', 'answerKeyPdfUrl', 'questionsJson', 'examOpen', 'published', 'updatedAt']) &&
-                               incoming().keys().hasOnly(['id', 'title', 'examDateLabel', 'durationMinutes', 'totalMarks', 'syllabus', 'instructions', 'slabsText', 'answerKeyPdfUrl', 'questionsJson', 'examOpen', 'published', 'updatedAt']) &&
                                incoming().id == examId &&
                                incoming().title is string && incoming().title.size() > 0 && incoming().title.size() <= 160 &&
-                               incoming().examDateLabel is string && incoming().examDateLabel.size() <= 120 &&
-                               incoming().durationMinutes is int && incoming().durationMinutes >= 5 && incoming().durationMinutes <= 300 &&
+                               incoming().durationMinutes is int && incoming().durationMinutes >= 1 && incoming().durationMinutes <= 300 &&
                                incoming().totalMarks is int && incoming().totalMarks >= 1 && incoming().totalMarks <= 1000 &&
-                               incoming().syllabus is string && incoming().syllabus.size() <= 2000 &&
-                               incoming().instructions is string && incoming().instructions.size() <= 3000 &&
-                               incoming().slabsText is string && incoming().slabsText.size() <= 1000 &&
-                               incoming().answerKeyPdfUrl is string && incoming().answerKeyPdfUrl.size() <= 1000 &&
                                incoming().questionsJson is string && incoming().questionsJson.size() <= 200000 &&
-                               incoming().examOpen is bool &&
+                               incoming().upiQrDataUrl is string && incoming().upiQrDataUrl.size() <= 350000 &&
+                               incoming().feeMode in ['FREE', 'PAID'] &&
                                incoming().published is bool &&
                                isValidTimestamp(incoming().updatedAt);
 
       allow delete: if isValidId(examId) && isAdmin();
     }
 
-    // Private Scholarship Registrations (Strictly Owner + Admin ONLY — protects private mobile & photo!)
+    // Private Scholarship Registrations (Strictly Owner + Admin ONLY — protects private mobile, DOB, photo & payment screenshot!)
     match /scholarship_registrations/{regId} {
       allow get, list: if isSignedIn() && (existing().studentUid == request.auth.uid || isAdmin());
 
       allow create: if isValidId(regId) &&
                        isSignedIn() &&
-                       incoming().keys().hasAll(['id', 'examId', 'studentUid', 'fullName', 'fatherName', 'district', 'category', 'medium', 'mobileNumber', 'photoDataUrl', 'status', 'rollNumber', 'examSeatNote', 'adminNote', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['id', 'examId', 'studentUid', 'fullName', 'fatherName', 'district', 'category', 'medium', 'mobileNumber', 'photoDataUrl', 'status', 'rollNumber', 'examSeatNote', 'adminNote', 'createdAt', 'updatedAt']) &&
                        incoming().id == regId &&
                        incoming().studentUid == request.auth.uid &&
                        incoming().examId is string && incoming().examId.size() > 0 && incoming().examId.size() <= 80 &&
                        incoming().fullName is string && incoming().fullName.size() > 0 && incoming().fullName.size() <= 100 &&
                        incoming().fatherName is string && incoming().fatherName.size() > 0 && incoming().fatherName.size() <= 100 &&
-                       incoming().district is string && incoming().district.size() <= 80 &&
-                       incoming().category is string && incoming().category.size() <= 24 &&
-                       incoming().medium is string && incoming().medium.size() <= 24 &&
                        incoming().mobileNumber is string && incoming().mobileNumber.size() >= 8 && incoming().mobileNumber.size() <= 20 &&
                        incoming().photoDataUrl is string && incoming().photoDataUrl.size() <= 350000 &&
+                       incoming().paymentScreenshotDataUrl is string && incoming().paymentScreenshotDataUrl.size() <= 350000 &&
                        incoming().status == 'PENDING' &&
+                       incoming().applicationNumber == '' &&
                        incoming().rollNumber == '' &&
-                       incoming().examSeatNote == '' &&
-                       incoming().adminNote == '' &&
+                       incoming().seatNumber == '' &&
                        isValidTimestamp(incoming().createdAt) &&
                        isValidTimestamp(incoming().updatedAt);
 
       allow update: if isValidId(regId) &&
                        isAdmin() &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'rollNumber', 'examSeatNote', 'adminNote', 'updatedAt']) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'applicationNumber', 'rollNumber', 'seatNumber', 'examSeatNote', 'adminNote', 'updatedAt']) &&
                        incoming().status in ['PENDING', 'APPROVED', 'REJECTED'] &&
+                       incoming().applicationNumber is string && incoming().applicationNumber.size() <= 40 &&
                        incoming().rollNumber is string && incoming().rollNumber.size() <= 40 &&
-                       incoming().examSeatNote is string && incoming().examSeatNote.size() <= 160 &&
-                       incoming().adminNote is string && incoming().adminNote.size() <= 400 &&
+                       incoming().seatNumber is string && incoming().seatNumber.size() <= 40 &&
                        isValidTimestamp(incoming().updatedAt);
 
       allow delete: if isValidId(regId) && isAdmin();
     }
 
-    // Public Non-PII Scholarship Merit List & Attempts (ZERO phone/email/fatherName!)
+    // Public Non-PII Scholarship Results & Attempts (ZERO phone/email/DOB/fatherName!)
     match /scholarship_attempts/{attemptId} {
       allow get, list: if isSignedIn();
 
       allow create: if isValidId(attemptId) &&
                        isSignedIn() &&
-                       incoming().keys().hasAll(['id', 'examId', 'studentUid', 'rollNumber', 'displayName', 'district', 'score', 'totalMarks', 'accuracyPct', 'waiverLabel', 'waiverCouponHint', 'submittedAt']) &&
-                       incoming().keys().hasOnly(['id', 'examId', 'studentUid', 'rollNumber', 'displayName', 'district', 'score', 'totalMarks', 'accuracyPct', 'waiverLabel', 'waiverCouponHint', 'submittedAt']) &&
                        incoming().id == attemptId &&
                        incoming().studentUid == request.auth.uid &&
                        incoming().examId is string && incoming().examId.size() <= 80 &&
-                       incoming().rollNumber is string && incoming().rollNumber.size() <= 40 &&
-                       incoming().displayName is string && incoming().displayName.size() <= 100 &&
-                       incoming().district is string && incoming().district.size() <= 80 &&
                        incoming().score is int && incoming().score >= 0 && incoming().score <= 2000 &&
                        incoming().totalMarks is int && incoming().totalMarks >= 1 && incoming().totalMarks <= 2000 &&
                        incoming().accuracyPct is int && incoming().accuracyPct >= 0 && incoming().accuracyPct <= 100 &&
-                       incoming().waiverLabel is string && incoming().waiverLabel.size() <= 80 &&
-                       incoming().waiverCouponHint is string && incoming().waiverCouponHint.size() <= 40 &&
                        isValidTimestamp(incoming().submittedAt);
 
-      allow update: if false;
+      allow update: if isValidId(attemptId) &&
+                       isSignedIn() &&
+                       (existing().studentUid == request.auth.uid || isAdmin()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['claimedCourseIdsCsv', 'waiverLabel']) &&
+                       incoming().claimedCourseIdsCsv is string && incoming().claimedCourseIdsCsv.size() <= 1000;
+
       allow delete: if isValidId(attemptId) && isAdmin();
+    }
+
+    // Official Channels shown at bottom of Home Screen (Admin CMS)
+    match /cms_official_channels/{channelId} {
+      allow get, list: if isSignedIn() && (existing().published == true || isAdmin());
+
+      allow create, update: if isValidId(channelId) &&
+                               isAdmin() &&
+                               incoming().id == channelId &&
+                               incoming().title is string && incoming().title.size() > 0 && incoming().title.size() <= 80 &&
+                               incoming().platform in ['TELEGRAM', 'YOUTUBE', 'WHATSAPP', 'INSTAGRAM', 'CUSTOM'] &&
+                               incoming().url is string && incoming().url.size() <= 500 &&
+                               incoming().customIconDataUrl is string && incoming().customIconDataUrl.size() <= 250000 &&
+                               incoming().published is bool &&
+                               isValidTimestamp(incoming().updatedAt);
+
+      allow delete: if isValidId(channelId) && isAdmin();
+    }
+
+    // Personal Student Notifications (e.g., Scholarship Approved + App/Roll/Seat No.)
+    match /personal_notifications/{notifId} {
+      allow get, list: if isSignedIn() && (existing().targetUid == request.auth.uid || isAdmin());
+
+      allow create: if isValidId(notifId) &&
+                       isAdmin() &&
+                       incoming().id == notifId &&
+                       incoming().targetUid is string && incoming().targetUid.size() > 0 &&
+                       incoming().title is string && incoming().title.size() > 0 && incoming().title.size() <= 160 &&
+                       incoming().message is string && incoming().message.size() <= 1000 &&
+                       isValidTimestamp(incoming().createdAt);
+
+      allow delete: if isValidId(notifId) && (isAdmin() || existing().targetUid == request.auth.uid);
     }
 
     // Previous Year RPSC Paper Bank

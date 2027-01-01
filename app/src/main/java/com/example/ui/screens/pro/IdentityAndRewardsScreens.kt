@@ -398,7 +398,7 @@ fun ReferralsScreen(
                                 type = "text/plain"
                                 putExtra(
                                     Intent.EXTRA_TEXT,
-                                    "Join me on SUPER RAS RAJASTHAN! Use my invite code $myCode for +100 bonus XP: https://rasrajasthan.com"
+                                    "Join me on Super RAS Rajasthan! Use my invite code $myCode for +100 bonus XP: https://smartstudyraj.netlify.app"
                                 )
                             }
                             context.startActivity(Intent.createChooser(intent, "Invite Friends"))
