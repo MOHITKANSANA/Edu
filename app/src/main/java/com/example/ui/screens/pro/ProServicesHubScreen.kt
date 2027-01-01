@@ -157,16 +157,6 @@ fun ProServicesHubScreen(
     val dailyDone = trustController?.dailyQuizDoneToday?.collectAsState()?.value ?: false
     val dailyStreak = trustController?.dailyQuizStreak?.collectAsState()?.value ?: 0
     val trustBusy = trustController?.busy?.collectAsState()?.value ?: false
-    val schExams = trustController?.exams?.collectAsState()?.value.orEmpty()
-    val schRegs = trustController?.registrations?.collectAsState()?.value.orEmpty()
-    val schAttempts = trustController?.attempts?.collectAsState()?.value.orEmpty()
-    val pyqPapers = trustController?.pyqPapers?.collectAsState()?.value.orEmpty()
-    val toppersCopies = trustController?.toppersCopies?.collectAsState()?.value.orEmpty()
-    val testimonials = trustController?.testimonials?.collectAsState()?.value.orEmpty()
-    val communityCfg = trustController?.community?.collectAsState()?.value ?: com.example.data.cloud.CommunityConfig()
-    val dailyDone = trustController?.dailyQuizDoneToday?.collectAsState()?.value ?: false
-    val dailyStreak = trustController?.dailyQuizStreak?.collectAsState()?.value ?: 0
-    val trustBusy = trustController?.busy?.collectAsState()?.value ?: false
 
     val mistakeCount = questions.count { it.isMistake || it.isBookmarked }
     val syllabusPct = if (RasSyllabusCatalog.topics.isEmpty()) 0 else

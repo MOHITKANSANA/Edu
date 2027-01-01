@@ -1212,5 +1212,36 @@ service cloud.firestore {
 
       allow delete: if isValidId(configId) && isAdmin();
     }
+
+    // Teacher Callback Requests (Strictly Owner + Admin ONLY — protects private mobile number!)
+    match /callback_requests/{reqId} {
+      allow get, list: if isSignedIn() && (existing().studentUid == request.auth.uid || isAdmin());
+
+      allow create: if isValidId(reqId) &&
+                       isSignedIn() &&
+                       incoming().keys().hasAll(['id', 'studentUid', 'studentName', 'subject', 'timeSlot', 'mobileNumber', 'questionText', 'voiceNoteDurationSec', 'status', 'adminReply', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['id', 'studentUid', 'studentName', 'subject', 'timeSlot', 'mobileNumber', 'questionText', 'voiceNoteDurationSec', 'status', 'adminReply', 'createdAt', 'updatedAt']) &&
+                       incoming().id == reqId &&
+                       incoming().studentUid == request.auth.uid &&
+                       incoming().studentName is string && incoming().studentName.size() <= 100 &&
+                       incoming().subject is string && incoming().subject.size() <= 80 &&
+                       incoming().timeSlot is string && incoming().timeSlot.size() <= 60 &&
+                       incoming().mobileNumber is string && incoming().mobileNumber.size() >= 8 && incoming().mobileNumber.size() <= 20 &&
+                       incoming().questionText is string && incoming().questionText.size() <= 1500 &&
+                       incoming().voiceNoteDurationSec is int && incoming().voiceNoteDurationSec >= 0 && incoming().voiceNoteDurationSec <= 600 &&
+                       incoming().status == 'PENDING' &&
+                       incoming().adminReply == '' &&
+                       isValidTimestamp(incoming().createdAt) &&
+                       isValidTimestamp(incoming().updatedAt);
+
+      allow update: if isValidId(reqId) &&
+                       isAdmin() &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminReply', 'updatedAt']) &&
+                       incoming().status in ['PENDING', 'SCHEDULED', 'COMPLETED'] &&
+                       incoming().adminReply is string && incoming().adminReply.size() <= 1500 &&
+                       isValidTimestamp(incoming().updatedAt);
+
+      allow delete: if isValidId(reqId) && (isAdmin() || existing().studentUid == request.auth.uid);
+    }
   }
 }

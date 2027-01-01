@@ -271,7 +271,8 @@ fun AdminPanelScreen(
                     "Fees & Coupons",
                     "Support Desk",
                     "Scholarship",
-                    "Web & Trust"
+                    "Web & Trust",
+                    "Callbacks"
                 ).forEachIndexed { idx, label ->
                     Tab(selected = activeTab == idx, onClick = {
                         activeTab = idx
@@ -333,7 +334,8 @@ fun AdminPanelScreen(
                 15 -> AdminFeesCouponsTab(proController)
                 16 -> AdminSupportTicketsTab(proController)
                 17 -> AdminScholarshipDeskTab(trustController)
-                else -> AdminWebTrustPortalTab(trustController)
+                18 -> AdminWebTrustPortalTab(trustController)
+                else -> AdminCallbacksTab()
             }
         }
     }

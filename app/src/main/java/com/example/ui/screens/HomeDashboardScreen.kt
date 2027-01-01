@@ -108,70 +108,28 @@ fun HomeDashboardScreen(
     onOpenCurrentAffairs: () -> Unit = {},
     onOpenFlowcharts: () -> Unit = {},
     onOpenCustomizer: (() -> Unit)? = null,
-    onOpenProServices: () -> Unit = {}
+    onOpenProServices: () -> Unit = {},
+    daysLeftToExam: Long = 90L,
+    onOpenSearch: () -> Unit = {},
+    onOpenMapQuiz: () -> Unit = {},
+    onOpenFlashcards: () -> Unit = {},
+    onOpenAudioRevision: () -> Unit = {},
+    onOpenCallback: () -> Unit = {}
 ) {
     val ext = LocalSuperEduColors.current
     var showEditHomeDialog by remember { mutableStateOf(false) }
 
-    // Continuous infinite multi-color animations across Deep Black Home Screen
-    val homeInfinite = rememberInfiniteTransition(label = "homeColorfulAurora")
-    val glowColor1 by homeInfinite.animateColor(
-        initialValue = DarkOrangeGlow,
-        targetValue = MagentaPulse,
-        animationSpec = infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Reverse),
-        label = "glow1"
-    )
-    val glowColor2 by homeInfinite.animateColor(
-        initialValue = SkyBlueGlow,
-        targetValue = EmeraldNeon,
-        animationSpec = infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Reverse),
-        label = "glow2"
-    )
-    val glowColor3 by homeInfinite.animateColor(
-        initialValue = CyberViolet,
-        targetValue = SaffronGold,
-        animationSpec = infiniteRepeatable(tween(3000, easing = LinearEasing), RepeatMode.Reverse),
-        label = "glow3"
-    )
-    val glowColor4 by homeInfinite.animateColor(
-        initialValue = EmeraldNeon,
-        targetValue = WarmGold,
-        animationSpec = infiniteRepeatable(tween(2800, easing = LinearEasing), RepeatMode.Reverse),
-        label = "glow4"
-    )
-    val bgWavePhase by homeInfinite.animateFloat(
-        initialValue = 0f,
-        targetValue = (2.0 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(6000, easing = LinearEasing), RepeatMode.Restart),
-        label = "homeBgWave"
-    )
-    val sparkPhase by homeInfinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(3800, easing = LinearEasing), RepeatMode.Restart),
-        label = "homeSparkPhase"
-    )
-    val badgePulse by homeInfinite.animateFloat(
-        initialValue = 0.96f,
-        targetValue = 1.05f,
-        animationSpec = infiniteRepeatable(tween(1450, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "badgePulse"
-    )
-    val shimmerSweep by homeInfinite.animateFloat(
-        initialValue = -220f,
-        targetValue = 720f,
-        animationSpec = infiniteRepeatable(tween(2800, easing = LinearEasing), RepeatMode.Restart),
-        label = "homeShimmerSweep"
-    )
-    val floatWave by homeInfinite.animateFloat(
-        initialValue = -3f,
-        targetValue = 3f,
-        animationSpec = infiniteRepeatable(tween(1800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "homeFloatWave"
-    )
+    // Royal Minimal Navy & Gold calm palette (no busy rainbow/neon animations)
+    val glowColor1 = SaffronGold
+    val glowColor2 = WarmGold
+    val glowColor3 = ElectricCyan
+    val glowColor4 = EmeraldNeon
+    val badgePulse = 1f
+    val shimmerSweep = -220f
+    val floatWave = 0f
 
-    val homeDarkCardBg = Color(0xCC0C111E)
-    val homeMutedText = Color(0xFF94A3B8)
+    val homeDarkCardBg = ObsidianCard
+    val homeMutedText = ObsidianTextSecondary
 
     val tileOverrides = remember(homeConfig?.tileOverridesJson) {
         runCatching { JSONObject(homeConfig?.tileOverridesJson?.ifBlank { "{}" } ?: "{}") }
@@ -206,95 +164,30 @@ fun HomeDashboardScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(PitchBlackCanvas)
+            .background(ObsidianCanvas)
     ) {
-        // Always-On Colorful Animated Multi-Aurora & Spark Backdrop
+        // Subtle Royal Minimal Navy & antique-gold ambient sheen
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
-
-            val orb1Center = Offset(
-                w * (0.18f + 0.16f * cos(bgWavePhase)),
-                h * (0.16f + 0.07f * sin(bgWavePhase * 0.85f))
-            )
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(glowColor1.copy(alpha = 0.28f), Color.Transparent),
-                    center = orb1Center,
-                    radius = w * 0.74f
+                    colors = listOf(SaffronGold.copy(alpha = 0.08f), Color.Transparent),
+                    center = Offset(w * 0.88f, h * 0.08f),
+                    radius = w * 0.72f
                 ),
-                radius = w * 0.74f,
-                center = orb1Center
-            )
-
-            val orb2Center = Offset(
-                w * (0.82f - 0.15f * sin(bgWavePhase)),
-                h * (0.48f + 0.12f * cos(bgWavePhase))
+                radius = w * 0.72f,
+                center = Offset(w * 0.88f, h * 0.08f)
             )
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(glowColor2.copy(alpha = 0.24f), Color.Transparent),
-                    center = orb2Center,
-                    radius = w * 0.76f
-                ),
-                radius = w * 0.76f,
-                center = orb2Center
-            )
-
-            val orb3Center = Offset(
-                w * (0.50f + 0.20f * cos(bgWavePhase * 1.25f)),
-                h * (0.84f - 0.06f * sin(bgWavePhase))
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(glowColor3.copy(alpha = 0.24f), Color.Transparent),
-                    center = orb3Center,
+                    colors = listOf(Color(0xFF1A2D5C).copy(alpha = 0.30f), Color.Transparent),
+                    center = Offset(w * 0.14f, h * 0.35f),
                     radius = w * 0.68f
                 ),
                 radius = w * 0.68f,
-                center = orb3Center
+                center = Offset(w * 0.14f, h * 0.35f)
             )
-
-            // Triple flowing rainbow sine ribbons across black home canvas
-            val ribbonColors = listOf(
-                glowColor1.copy(alpha = 0.18f),
-                glowColor2.copy(alpha = 0.16f),
-                glowColor3.copy(alpha = 0.16f)
-            )
-            val ribbonAnchors = listOf(0.24f, 0.54f, 0.80f)
-            for (ribbon in 0 until 3) {
-                val baseY = h * ribbonAnchors[ribbon]
-                val col = ribbonColors[ribbon]
-                val path = Path().apply { moveTo(0f, baseY) }
-                var x = 0f
-                while (x <= w + 28f) {
-                    val norm = x / w.coerceAtLeast(1f)
-                    val y = baseY + sin(norm * 4.4f + bgWavePhase + ribbon * 2.1f) * 30.dp.toPx()
-                    path.lineTo(x, y)
-                    x += 28f
-                }
-                drawPath(
-                    path = path,
-                    brush = Brush.horizontalGradient(listOf(Color.Transparent, col, Color.Transparent)),
-                    style = Stroke(width = 18.dp.toPx())
-                )
-            }
-
-            // Rising multi-color neon sparks across black canvas
-            val sparkPalette = listOf(DarkOrangeGlow, SkyBlueGlow, MagentaPulse, EmeraldNeon, SaffronGold, CyberViolet)
-            for (i in 0 until 14) {
-                val phase = (sparkPhase + i * 0.085f) % 1f
-                val x = w * (0.05f + (i * 0.072f) % 0.90f) + sin(phase * PI * 2.0 + i).toFloat() * 14f
-                val y = h * (0.96f - phase * 0.92f)
-                val twinkle = sin(phase * PI).toFloat().coerceIn(0f, 1f)
-                val col = sparkPalette[i % sparkPalette.size]
-                drawRoundRect(
-                    color = col.copy(alpha = 0.65f * twinkle),
-                    topLeft = Offset(x, y),
-                    size = Size(3.2.dp.toPx(), 8.dp.toPx()),
-                    cornerRadius = CornerRadius(5f, 5f)
-                )
-            }
         }
 
         LazyColumn(
@@ -302,12 +195,12 @@ fun HomeDashboardScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 168.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-        // Animated Dark Orange + Sky Blue Top Header on Pure Black Stage
+        // Royal Minimal Navy & Gold Executive Top Header
         item {
             Surface(
-                shape = RoundedCornerShape(22.dp),
+                shape = RoundedCornerShape(20.dp),
                 color = homeDarkCardBg,
-                border = BorderStroke(1.8.dp, Brush.linearGradient(listOf(glowColor1, glowColor2, glowColor3))),
+                border = BorderStroke(1.dp, SaffronGold.copy(alpha = 0.35f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -339,7 +232,7 @@ fun HomeDashboardScreen(
                                     scaleY = badgePulse
                                 }
                                 .clip(CircleShape)
-                                .border(2.2.dp, Brush.linearGradient(listOf(glowColor1, glowColor2)), CircleShape)
+                                .border(1.5.dp, SaffronGold, CircleShape)
                                 .bounceClick(onClick = onOpenProfileEdit)
                                 .testTag("student_avatar_button")
                         ) {
@@ -501,19 +394,49 @@ fun HomeDashboardScreen(
             }
         }
 
-        // Animated Live Announcement Strip (Admin editable across all devices!)
+        // Global Smart Search Pill
+        item {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = ObsidianSurface,
+                border = BorderStroke(1.dp, ObsidianBorder),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 50.dp)
+                    .clickable { onOpenSearch() }
+                    .testTag("home_global_search_pill")
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(Icons.Filled.Search, contentDescription = "Global Search", tint = SaffronGold, modifier = Modifier.size(20.dp))
+                    Text(
+                        text = "Search batches, PDFs, PYQs, MCQs & Toppers...",
+                        color = ObsidianTextSecondary,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Icon(Icons.Filled.Tune, contentDescription = null, tint = SaffronGold.copy(alpha = 0.7f), modifier = Modifier.size(18.dp))
+                }
+            }
+        }
+
+        // Calm Announcement Strip (Admin editable across all devices!)
         if (announcementText.isNotBlank() || !homeConfig?.heroTitle.isNullOrBlank()) {
             item {
                 Surface(
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(16.dp),
                     color = homeDarkCardBg,
-                    border = BorderStroke(1.6.dp, Brush.horizontalGradient(listOf(glowColor2, glowColor1, glowColor3))),
+                    border = BorderStroke(1.dp, SaffronGold.copy(alpha = 0.42f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(Brush.horizontalGradient(listOf(glowColor3.copy(alpha = 0.25f), glowColor2.copy(alpha = 0.22f))))
                             .padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -555,83 +478,113 @@ fun HomeDashboardScreen(
             }
         }
 
-        // Continuous Animated Daily Progress Strip
+        // Continue Learning & Live Exam Countdown Strip (Royal Minimal Navy & Gold)
         item {
             Surface(
                 shape = RoundedCornerShape(20.dp),
                 color = homeDarkCardBg,
-                border = BorderStroke(1.6.dp, Brush.linearGradient(listOf(glowColor2, glowColor1, glowColor3))),
+                border = BorderStroke(1.dp, SaffronGold.copy(alpha = 0.35f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    // Streak
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .graphicsLayer {
-                                    scaleX = badgePulse
-                                    scaleY = badgePulse
-                                }
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(glowColor1.copy(alpha = 0.22f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Filled.LocalFireDepartment, contentDescription = "Streak", tint = glowColor1, modifier = Modifier.size(24.dp))
-                        }
-                        Column {
-                            Text(
-                                text = "Day ${stats.streakDays} Streak",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(heroSubtitleText, style = MaterialTheme.typography.labelSmall, color = homeMutedText, maxLines = 1)
-                        }
-                    }
-
-                    // Daily Target Ring (3 Hours/Day)
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        DailyTargetRing(completedMinutes = stats.todayMinutes, goalMinutes = stats.dailyGoalMinutes, size = 48.dp)
-                        Column {
-                            Text(
-                                text = "${stats.todayMinutes}/${stats.dailyGoalMinutes}m",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text("Daily Goal", style = MaterialTheme.typography.labelSmall, color = homeMutedText)
-                        }
-                    }
-
-                    // XP Badge
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = glowColor1.copy(alpha = 0.18f),
-                        border = BorderStroke(1.2.dp, Brush.horizontalGradient(listOf(glowColor1, glowColor2))),
-                        modifier = Modifier.graphicsLayer {
-                            scaleX = badgePulse
-                            scaleY = badgePulse
-                        }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        // Countdown Pill
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(SaffronGold.copy(alpha = 0.14f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Filled.Timer, contentDescription = "Exam Countdown", tint = SaffronGold, modifier = Modifier.size(22.dp))
+                            }
+                            Column {
+                                Text(
+                                    text = "$daysLeftToExam Days Left",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = ObsidianTextPrimary,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                                Text(
+                                    text = "Streak ${stats.streakDays}d • ${stats.xpPoints} XP",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ObsidianTextSecondary,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+
+                        // Daily Target Ring
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            DailyTargetRing(completedMinutes = stats.todayMinutes, goalMinutes = stats.dailyGoalMinutes, size = 44.dp)
+                            Column {
+                                Text(
+                                    text = "${stats.todayMinutes}/${stats.dailyGoalMinutes}m",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = ObsidianTextPrimary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(heroSubtitleText, style = MaterialTheme.typography.labelSmall, color = ObsidianTextSecondary, maxLines = 1)
+                            }
+                        }
+                    }
+
+                    if (liveLecture != null) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = ObsidianSurface,
+                            border = BorderStroke(1.dp, ObsidianBorder),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onJoinLiveClass(liveLecture) }
+                                .testTag("home_continue_learning_card")
                         ) {
-                            Icon(Icons.Filled.MonetizationOn, contentDescription = "XP", tint = WarmGold, modifier = Modifier.size(16.dp))
-                            Text(
-                                text = "+${stats.xpPoints} XP",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = WarmGold
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier.size(34.dp).clip(CircleShape).background(SaffronGold.copy(alpha = 0.16f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Filled.PlayArrow, contentDescription = "Resume Lecture", tint = SaffronGold, modifier = Modifier.size(20.dp))
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (liveLecture.isLive) "LIVE NOW • CONTINUE" else "CONTINUE LEARNING",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = if (liveLecture.isLive) RoseAlert else SaffronGold
+                                    )
+                                    Text(
+                                        text = liveLecture.title,
+                                        color = ObsidianTextPrimary,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Text(
+                                    text = "Resume",
+                                    color = Color(0xFF091022),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(SaffronGold)
+                                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -651,6 +604,21 @@ fun HomeDashboardScreen(
             )
         }
 
+        // Quick Discovery Row (New Interactive Learning Modes)
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                QuickDiscoveryPill("Map Quiz", Icons.Filled.Map, SaffronGold, "home_chip_map_quiz", onOpenMapQuiz)
+                QuickDiscoveryPill("Flashcards", Icons.Filled.Style, ElectricCyan, "home_chip_flashcards", onOpenFlashcards)
+                QuickDiscoveryPill("Audio Revision", Icons.Filled.Headphones, EmeraldNeon, "home_chip_audio_rev", onOpenAudioRevision)
+                QuickDiscoveryPill("Callback", Icons.Filled.SupportAgent, WarmGold, "home_chip_callback", onOpenCallback)
+            }
+        }
+
         // Pro Coaching Services Hub Entry Banner
         item {
             Box(
@@ -659,12 +627,12 @@ fun HomeDashboardScreen(
                     .clip(RoundedCornerShape(20.dp))
                     .background(
                         Brush.linearGradient(
-                            listOf(Color(0xFF1A254B), Color(0xFF131C38), Color(0xFF2B1B40))
+                            listOf(Color(0xFF142142), Color(0xFF0E1730), Color(0xFF1A254B))
                         )
                     )
                     .border(
                         1.dp,
-                        SaffronGold.copy(alpha = 0.55f),
+                        SaffronGold.copy(alpha = 0.50f),
                         RoundedCornerShape(20.dp)
                     )
                     .clickable { onOpenProServices() }
@@ -680,7 +648,7 @@ fun HomeDashboardScreen(
                         modifier = Modifier
                             .size(44.dp)
                             .clip(RoundedCornerShape(14.dp))
-                            .background(SaffronGold.copy(alpha = 0.18f)),
+                            .background(SaffronGold.copy(alpha = 0.16f)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -692,15 +660,15 @@ fun HomeDashboardScreen(
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Pro Coaching Suite",
+                            text = "Pro Coaching & Scholarship",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.ExtraBold,
-                            color = Color.White
+                            color = ObsidianTextPrimary
                         )
                         Text(
-                            text = "Rankings • Syllabus • Planner • ID Card • Fees • Support",
+                            text = "Admit Card • Toppers Copy • PYQs • Rank • Support",
                             style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFFCBD5E1),
+                            color = ObsidianTextSecondary,
                             maxLines = 1
                         )
                     }
@@ -712,7 +680,7 @@ fun HomeDashboardScreen(
                     ) {
                         Text(
                             text = "OPEN",
-                            color = Color(0xFF0B0E17),
+                            color = Color(0xFF091022),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.ExtraBold
                         )
@@ -1166,9 +1134,9 @@ private fun Rajasthan50FactSlider(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(216.dp)
-                    .clip(RoundedCornerShape(24.dp))
-                    .border(2.dp, Brush.linearGradient(listOf(glowColor1, glowColor2, SaffronGold)), RoundedCornerShape(24.dp))
+                    .height(212.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .border(1.2.dp, SaffronGold.copy(alpha = 0.48f), RoundedCornerShape(22.dp))
             ) {
                 if (slide.imageUrl.isNotBlank()) {
                     SmartImage(
@@ -1341,9 +1309,9 @@ private fun BentoCard(
             .height(98.dp)
             .bounceClick(onClick = tile.onClick)
             .testTag("bento_${tile.title.lowercase().replace(" ", "_").take(16)}"),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(18.dp),
         color = Color.Transparent,
-        border = BorderStroke(1.8.dp, Brush.linearGradient(listOf(glowA.copy(alpha = 0.85f), glowB.copy(alpha = 0.85f))))
+        border = BorderStroke(1.dp, SaffronGold.copy(alpha = 0.35f))
     ) {
         Box(
             modifier = Modifier
@@ -1411,6 +1379,34 @@ private fun BentoCard(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun QuickDiscoveryPill(
+    label: String,
+    icon: ImageVector,
+    accent: Color,
+    tag: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = ObsidianCard,
+        border = BorderStroke(1.dp, ObsidianBorder),
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .clickable(onClick = onClick)
+            .testTag(tag)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(icon, contentDescription = label, tint = accent, modifier = Modifier.size(18.dp))
+            Text(label, color = ObsidianTextPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
         }
     }
 }
